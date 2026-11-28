@@ -64,7 +64,7 @@ beforeEach(() => {
 		keep(chunk);
 		return true;
 	});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue(OWNER_DIR);
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "readOwnerPhrase").mockReturnValue(PHRASE);

@@ -36,13 +36,13 @@ describe("keys export/import", () => {
 		core.saveAgentKeys(srcDir, AGENT_ID, agentKeys);
 		saveOwnOrg(srcDir);
 
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(srcDir);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(srcDir));
 		await run("export", "--agent", AGENT_ID, "--output", exportFile);
 		const exported = JSON.parse(fs.readFileSync(exportFile, "utf-8"));
 		expect(exported.org_id).toBe(ORG_ID);
 		expect(exported.pq_encryption_seed).toBe(core.toBase64Url(agentKeys.pqEncryption.seed));
 
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(dstDir);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(dstDir));
 		await run("import", "--input", exportFile);
 
 		expect(secretsOf(core.loadAgentKeys(dstDir, AGENT_ID))).toEqual(secretsOf(agentKeys));
@@ -60,9 +60,9 @@ describe("keys export/import", () => {
 		vi.mocked(fs.chmodSync).mockImplementation(() => {});
 		const umask = process.umask(0o022);
 		try {
-			vi.spyOn(core, "resolveConfigDir").mockReturnValue(srcDir);
+			vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(srcDir));
 			await run("export", "--agent", AGENT_ID, "--output", exportFile);
-			vi.spyOn(core, "resolveConfigDir").mockReturnValue(dstDir);
+			vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(dstDir));
 			await run("import", "--input", exportFile);
 		} finally {
 			process.umask(umask);
@@ -79,7 +79,7 @@ describe("keys export/import", () => {
 	it("refuses to export when no profile names the agent's org, writing nothing", async () => {
 		core.saveAgentKeys(srcDir, AGENT_ID, derivedAgentKeys(AGENT_ID, 1));
 
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(srcDir);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(srcDir));
 		await run("export", "--agent", AGENT_ID, "--output", exportFile);
 
 		expect(fs.existsSync(exportFile)).toBe(false);
@@ -96,7 +96,7 @@ describe("keys export/import", () => {
 			key_gen: 0,
 		};
 		fs.writeFileSync(exportFile, JSON.stringify(exported));
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(dstDir);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(dstDir));
 		const printErrorSpy = vi.spyOn(outputModule, "printError");
 
 		await run("import", "--input", exportFile);
@@ -117,7 +117,7 @@ describe("keys export/import", () => {
 			key_gen: 0,
 		};
 		fs.writeFileSync(exportFile, JSON.stringify(exported));
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(dstDir);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(dstDir));
 		const printErrorSpy = vi.spyOn(outputModule, "printError");
 
 		await run("import", "--input", exportFile);
@@ -139,7 +139,7 @@ describe("keys export/import", () => {
 			key_gen: 0,
 		};
 		fs.writeFileSync(exportFile, JSON.stringify(exported));
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(dstDir);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(dstDir));
 
 		await run("import", "--input", exportFile);
 

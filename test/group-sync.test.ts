@@ -44,14 +44,14 @@ beforeEach(() => {
 		json.push(v);
 	});
 
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
 	vi.spyOn(core, "getOrRefreshToken").mockResolvedValue("test-token");
 	// The acting-agent ladder's rung 4: one agent in the org, so the command
 	// names an actor without the caller typing one.
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: AGENT_ID, name: "ops" } as core.AgentRead,
 	]);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: AGENT_ID });

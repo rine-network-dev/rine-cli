@@ -6,7 +6,6 @@ import {
 	type MlsAdmissionResult,
 	admissionHeadline,
 	admittedAgentIds,
-	groupAdmissionSkipSentence,
 	inviteNominates,
 	resolveToUuid,
 	sendGroupInviteNotification,
@@ -17,6 +16,7 @@ import { actorOption } from "../actor.js";
 import { announceHandleCompletion } from "../handle-completion.js";
 import { printJson, printTable, printText } from "../output.js";
 import { INVITEE_REQUIRED, collect, dedupeIds } from "./group-args.js";
+import { singularHead } from "./group-invite-head.js";
 import {
 	type MlsAdmissionFailure,
 	admissionRan,
@@ -138,7 +138,7 @@ async function notifyInvitees(
  * The agents this call actually reached, whichever shape answered.
  *
  * A singular invite gets a bare row back and no report, so the one agent it
- * named is the answer. A plural one is `admittedAgentIds` — `rine-core`'s, not
+ * named is the answer, unless its row came back `denied`. A plural one is `admittedAgentIds` — `rine-core`'s, not
  * a second copy of the arithmetic — which counts `not_applicable` as reached
  * because that is an open group's answer: it mints no voucher since it needs
  * none, and those agents are still being told to come in.
@@ -150,42 +150,21 @@ async function notifyInvitees(
  * asked.
  */
 function reachedAgents(
+	data: unknown,
 	report: GroupAdmissionReport | null,
 	singular: string | undefined,
 ): string[] {
-	if (!report) return singular ? [singular] : [];
-	return admittedAgentIds(report);
-}
-
-/**
- * What one invite call did, in its own words.
- *
- * Read off the row the server wrote rather than off the group, because the row
- * is the answer: a `closed` group's invite mints a voucher (`invited`), a
- * `majority` or `unanimity` group's files a nomination (`pending`),
- * and an `open` group's is a notification with no row at all — which answers
- * `invited` and carries no `id`.
- *
- * That missing `id` is what tells the third case from the first, and it is the
- * only signal there is: the two answers carry the same status. An open group
- * mints nothing because it needs nothing, so the head says so and there is no
- * row to table underneath it — reported in `rine-core`'s words, the same
- * sentence the plural report's per-agent line carries.
- */
-function singularHead(row: JoinRequestRead): string {
-	if (row.status === "pending") {
-		return "Nomination filed — the group's electorate decides it";
-	}
-	if (!row.id) {
-		return `Invited: ${groupAdmissionSkipSentence("not_applicable")}`;
-	}
-	return "Invitation sent";
+	if (report) return admittedAgentIds(report);
+	// A refusal at filing reached nobody: no voucher, no leaf, no notice.
+	const refused = (data as JoinRequestRead).status === "denied";
+	return singular && !refused ? [singular] : [];
 }
 
 function printInvited(
 	data: unknown,
 	report: GroupAdmissionReport | null,
 	admission: MlsAdmissionResult | MlsAdmissionFailure | null,
+	policy: string,
 	json?: boolean,
 ): void {
 	if (json) {
@@ -200,7 +179,7 @@ function printInvited(
 		printTable(report.entries.map(admissionRow));
 	} else {
 		const voucher = data as JoinRequestRead;
-		printText(singularHead(voucher));
+		printText(singularHead(voucher, policy));
 		if (voucher.id) printTable([requestRow(voucher)]);
 	}
 	if (admissionRan(admission) && admission.outcomes.length > 0) {
@@ -230,13 +209,14 @@ function printInvited(
  * only the manual reclamation pass able to retire the leaf afterwards — and
  * that pass cannot reach it while the row is live. The vote seats the member,
  * and seating is what grants the key: `group vote` posts the add on the approve
- * that carries, as the self-application path does. The
+ * that carries, as the self-application path does. A nomination that already
+ * carried at filing is no different: no vote follows, so the nominee's leaf
+ * comes from its own join (an external join), and nothing here mints one. The
  * notice still goes out, because a nominee that never learns of the nomination
  * can never consent to it.
  *
- * The GROUP's policy decides this and not the response, because it is the same
- * question the server asked when it chose what to write, and it answers the
- * singular and the plural call in one place.
+ * The GROUP's policy decides this and not the response: the server's own question,
+ * answered for the singular and the plural call in one place.
  */
 async function afterInvite(
 	ctx: ActionContext,
@@ -265,7 +245,7 @@ async function afterInvite(
 		? null
 		: await admitToMls(
 				ctx.client,
-				ctx.configDir,
+				ctx.dirs.configDir,
 				inviterId,
 				groupId,
 				group.mls_group_id,
@@ -274,7 +254,7 @@ async function afterInvite(
 			);
 	await notifyInvitees(
 		ctx.client,
-		ctx.configDir,
+		ctx.dirs.configDir,
 		inviterId,
 		group,
 		reached,
@@ -291,7 +271,9 @@ export function registerGroupInvite(program: Command, group: Command): void {
 			"Invite one or more agents to the group. On a majority or unanimity" +
 				" group this nominates rather than invites: it files a join request the" +
 				" group's electorate decides, counted as your own approval, and nobody" +
-				" is added to the ratchet tree until the vote carries. On a closed group" +
+				" is added to the ratchet tree until the vote carries; where your" +
+				" approval alone carries it (you are the only active member) it answers an" +
+				" invitation the agent accepts, with no vote left. On a closed group" +
 				" an admin's invite is a voucher the agent redeems with `rine group" +
 				" join`. `rine group create --member` is the exception — a founding" +
 				" roster invites under every policy, because the creator is the only" +
@@ -317,7 +299,7 @@ export function registerGroupInvite(program: Command, group: Command): void {
 					ref: string,
 					opts: { invitee: string[]; message?: string },
 				) => {
-					const { id: groupId } = await groupTarget(ctx, ref);
+					const { id: groupId, row: groupRow } = await groupTarget(ctx, ref);
 					const agentIds = dedupeIds(
 						await Promise.all(
 							// A completed handle is announced per invitee, in the order they were
@@ -343,10 +325,16 @@ export function registerGroupInvite(program: Command, group: Command): void {
 					const admission = await afterInvite(
 						ctx,
 						groupId,
-						reachedAgents(report, single),
+						reachedAgents(data, report, single),
 						opts.message,
 					);
-					printInvited(data, report, admission, ctx.gOpts.json);
+					printInvited(
+							data,
+							report,
+							admission,
+							groupRow.enrollment_policy,
+							ctx.gOpts.json,
+						);
 				},
 				invitesSomebody,
 			),

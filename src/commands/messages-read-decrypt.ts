@@ -17,6 +17,7 @@ import {
 	type HttpClient,
 	type MessageDecryptResult,
 	type MessageRead,
+	type ThreadCatchUp,
 	type VerificationStatus,
 	MLS_ERR_GROUP_INACTIVE,
 	SENDER_KEY_UNAVAILABLE_CODE,
@@ -32,6 +33,8 @@ import {
 	isSettledRow,
 	mlsReadRefusal,
 	mlsErrorCode,
+	recoveredCatchUp,
+	reportedCatchUp,
 } from "@rine-network/core";
 import { printError } from "../output.js";
 import { mlsFailureText } from "./group-mls-failure.js";
@@ -56,6 +59,11 @@ export interface OpenedMessage {
 	readonly refusal: DecryptRefusal | null;
 	/** The verdict of a forged group row: the group decrypt throws it, so no `result` carries it. */
 	readonly forgedStatus?: VerificationStatus;
+	/**
+	 * What this read did to a closed group's local MLS state, from the decrypt or
+	 * from the error a recovered read still threw. Absent when no sync ran.
+	 */
+	readonly catchUp?: ThreadCatchUp;
 }
 
 /**
@@ -121,28 +129,27 @@ export async function openMessage(opts: {
 
 	const groupId = data.group_id as string;
 	try {
-		return {
-			// The one-shot ingest-and-retry lives in core, which is where every
-			// other surface reaches it from. Written out here it was a third copy
-			// of the same control flow, and the copies had already stopped
-			// agreeing about what "the retry ran and still missed" means.
-			result: await decryptGroupMessageWithRecovery(
-				client,
-				configDir,
-				agentId,
-				groupId,
-				data.encrypted_payload,
-				fromAgentId,
-				data.created_at,
-			),
-			refusal: null,
-		};
+		// The one-shot ingest-and-retry lives in core, which is where every
+		// other surface reaches it from. Written out here it was a third copy
+		// of the same control flow, and the copies had already stopped
+		// agreeing about what "the retry ran and still missed" means.
+		const result = await decryptGroupMessageWithRecovery(
+			client,
+			configDir,
+			agentId,
+			groupId,
+			data.encrypted_payload,
+			fromAgentId,
+			data.created_at,
+		);
+		return { result, refusal: null, catchUp: reportedCatchUp(result).catch_up };
 	} catch (err) {
 		// Everything the recovery can end in arrives here, the transport failures
 		// of the recovery's own fetch included — which is what makes this
 		// function's "never throws" true rather than merely stated.
 		const forgedStatus = groupAuthenticityStatus(err) ?? undefined;
-		return { refusal: refusalFor(err, groupId), forgedStatus };
+		const { catch_up: catchUp } = recoveredCatchUp(err);
+		return { refusal: refusalFor(err, groupId), forgedStatus, catchUp };
 	}
 }
 

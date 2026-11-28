@@ -36,7 +36,7 @@ beforeEach(() => {
 	dir = fs.mkdtempSync(join(tmpdir(), "rine-cli-branch-"));
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(join(dir, "config"));
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(join(dir, "config")));
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue(join(dir, "owner"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);

@@ -79,7 +79,7 @@ async function foundMlsState(
 	try {
 		const actingAgentId = await ctx.actingAgent();
 		return await initMlsGroup(
-			ctx.configDir,
+			ctx.dirs.configDir,
 			actingAgentId,
 			group.id,
 			ctx.client,

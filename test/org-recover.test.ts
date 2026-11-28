@@ -55,7 +55,7 @@ function mockStdin(text: string): () => void {
 beforeEach(() => {
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine"));
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 });

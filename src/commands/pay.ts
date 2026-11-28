@@ -2,8 +2,8 @@
 // payment_required by signing an EIP-3009 authorization (wallet + spend policy
 // enforced in rine-core) and replying with a `rine.v1.x402_payment` message in
 // the SAME conversation. `--auto-pay` proceeds only when the quote is at/below
-// the wallet's autoPayThreshold; otherwise the operator must approve by running
-// `rine pay` without the flag.
+// the wallet's autoPayThreshold. A policy that asks for a person's yes (see
+// ./pay-confirm.ts) gets it on a terminal and refuses without one.
 //
 // ALL payment logic (requirement selection, policy enforcement, EIP-712 signing,
 // spend accounting) lives in rine-core — this command is a thin wrapper that
@@ -16,30 +16,31 @@
 // a quote already in today's journal.
 
 import {
+	ACTING_AGENT_HEADER,
 	type MessageRead,
 	type PaymentRequired,
-	ACTING_AGENT_HEADER,
 	X402Error,
-	X402_MESSAGE_TYPE,
-	agentKeysExist,
 	buildPaymentMessage,
 	buildPaymentPayload,
 	decryptMessage,
 	isAutoPayable,
-	loadPolicy,
+	loadPolicyWithTrust,
 	loadWalletKey,
 	parseX402Payload,
+	paymentConfirmReason,
 	readDailySpent,
 	requireVerifiedPlaintext,
 	reserveSpend,
-	sealForAgent,
+	sealedX402Body,
 	selectRequirement,
-	walletKeyExists,
+	spendPolicyModeFromEnv,
 } from "@rine-network/core";
 import type { Command } from "commander";
 import { withClient } from "../action.js";
 import { actorOption } from "../actor.js";
 import { printError, printJson, printTable } from "../output.js";
+import { confirmPayment } from "./pay-confirm.js";
+import { payPreflight } from "./pay-preflight.js";
 
 export function registerPay(program: Command): void {
 	program
@@ -51,9 +52,11 @@ export function registerPay(program: Command): void {
 			"<message-id>",
 			"ID of the received rine.v1.x402_payment_required",
 		)
-		.addOption(actorOption(
-			"which agent is acting, as payer (name, handle, or agent ID)",
-		))
+		.addOption(
+			actorOption(
+				"which agent is acting, as payer (name, handle, or agent ID)",
+			),
+		)
 		.option(
 			"--auto-pay",
 			"Only pay when the quote is at/below the wallet autoPayThreshold",
@@ -67,7 +70,7 @@ export function registerPay(program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, actingAgent },
+					{ client, gOpts, dirs: { configDir }, actingAgent },
 					messageId: string,
 					opts: {
 						agent?: string;
@@ -83,54 +86,18 @@ export function registerPay(program: Command): void {
 						`/messages/${messageId}`,
 					)) as MessageRead;
 
-					if (message.type !== X402_MESSAGE_TYPE.PAYMENT_REQUIRED) {
-						printError(
-							`Message ${messageId} is '${message.type}', not ${X402_MESSAGE_TYPE.PAYMENT_REQUIRED}. Nothing to pay.`,
-						);
-						process.exitCode = 2;
+					const checked = payPreflight(
+						message,
+						messageId,
+						payerAgentId,
+						configDir,
+					);
+					if ("refusal" in checked) {
+						printError(checked.refusal.message);
+						process.exitCode = checked.refusal.exitCode;
 						return;
 					}
-
-					const payeeAgentId = message.from_agent_id;
-					if (!payeeAgentId) {
-						printError("Cannot pay: the quote has no resolvable sender agent.");
-						process.exitCode = 1;
-						return;
-					}
-
-					if (payeeAgentId === payerAgentId) {
-						printError("Cannot pay your own quote.");
-						process.exitCode = 1;
-						return;
-					}
-					// A quote is sealed to the ONE agent it was addressed to. Paying
-					// as a sibling cannot work — but without this the first thing to
-					// notice is `decryptMessage` failing to open an envelope it has no
-					// key for, which reads as broken crypto rather than the wrong
-					// agent. Name the addressee, and do it before anything local is
-					// spent or signed.
-					if (message.to_agent_id && message.to_agent_id !== payerAgentId) {
-						printError(
-							`Quote ${messageId} is addressed to agent ${message.to_agent_id}, not ${payerAgentId}. ` +
-								"Pay as that agent (--agent), or ask the payee to re-issue the quote to this one.",
-						);
-						process.exitCode = 1;
-						return;
-					}
-					if (!agentKeysExist(configDir, payerAgentId)) {
-						printError(
-							`No E2EE keys for agent ${payerAgentId}. Run 'rine org recover' to restore this agent's keys.`,
-						);
-						process.exitCode = 1;
-						return;
-					}
-					if (!walletKeyExists(configDir, payerAgentId)) {
-						printError(
-							`No payment wallet for agent ${payerAgentId}. Run 'rine wallet create' first.`,
-						);
-						process.exitCode = 1;
-						return;
-					}
+					const { payeeAgentId } = checked;
 
 					// Decrypt the quote → verbatim x402 PaymentRequired object. The
 					// envelope's signature is checked against the payee the server
@@ -160,7 +127,14 @@ export function registerPay(program: Command): void {
 						return;
 					}
 
-					const policy = loadPolicy(configDir, payerAgentId);
+					const mode = spendPolicyModeFromEnv();
+					const read = await loadPolicyWithTrust(
+						configDir,
+						payerAgentId,
+						client,
+						mode,
+					);
+					const policy = read.policy;
 					const dailySpent = readDailySpent(configDir, payerAgentId);
 
 					try {
@@ -168,16 +142,24 @@ export function registerPay(program: Command): void {
 						// inside selectRequirement; a null policy always throws here.
 						const requirement = selectRequirement(pr, policy, dailySpent);
 
-						if (opts.autoPay) {
-							// --auto-pay only proceeds within the autoPayThreshold; policy is
-							// non-null here (selectRequirement would have thrown otherwise).
-							if (!policy || !isAutoPayable(policy, requirement)) {
-								printError(
-									"Quote exceeds the auto-pay threshold. Run 'rine pay' without --auto-pay to approve it manually.",
-								);
-								process.exitCode = 1;
-								return;
-							}
+						// --auto-pay only proceeds within the autoPayThreshold; policy is
+						// non-null here (selectRequirement would have thrown otherwise).
+						if (
+							opts.autoPay &&
+							!(policy && isAutoPayable(policy, requirement))
+						) {
+							printError(
+								"Quote exceeds the auto-pay threshold. Run 'rine pay' without --auto-pay to approve it manually.",
+							);
+							process.exitCode = 1;
+							return;
+						}
+						const reason = paymentConfirmReason(read, requirement, mode, {
+							repay: opts.force === true,
+						});
+						if (!(await confirmPayment(reason, requirement, payeeAgentId))) {
+							process.exitCode = 1;
+							return;
 						}
 
 						const walletKey = loadWalletKey(configDir, payerAgentId);
@@ -193,20 +175,12 @@ export function registerPay(program: Command): void {
 							{ emitMarker: opts.marker !== false },
 						);
 
-						const encrypted = await sealForAgent(
+						const body = await sealedX402Body(
 							client,
 							configDir,
 							{ senderAgentId: payerAgentId, recipientAgentId: payeeAgentId },
-							built.payload,
+							built,
 						);
-
-						const body: Record<string, unknown> = {
-							type: built.type,
-							content_type: built.content_type,
-							payload_schema: built.payload_schema,
-							...encrypted,
-						};
-						if (built.metadata) body.metadata = built.metadata;
 
 						// Last local act before transmit: reserve the spend under the
 						// cross-process lock (re-runs the full policy against the fresh

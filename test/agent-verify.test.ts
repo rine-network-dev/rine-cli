@@ -66,9 +66,9 @@ beforeEach(() => {
 
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(configDir);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(configDir));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ ...OWN_AGENT, verification_words: ownWords },
 	]);
 	vi.spyOn(core, "resolveToUuid").mockResolvedValue(PEER_ID);

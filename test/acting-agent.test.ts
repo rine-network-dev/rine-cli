@@ -74,9 +74,9 @@ function answerFor(url: string): unknown {
 
 function wire(agents: core.AgentRead[]): Command {
 	requests = [];
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine-actor");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine-actor"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
-	vi.spyOn(core, "fetchAgents").mockResolvedValue(agents);
+	vi.spyOn(core, "actingRoster").mockResolvedValue(agents);
 	vi.spyOn(core, "agentKeysExist").mockReturnValue(false);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);

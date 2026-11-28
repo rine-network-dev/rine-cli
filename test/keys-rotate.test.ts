@@ -26,7 +26,7 @@ describe("keys rotate", () => {
 	it("rotates through the org custody and checks the server holds the new keys", async () => {
 		const rotated = derivedAgentKeys(AGENT_ID, 1);
 		core.saveAgentKeys(srcDir, AGENT_ID, derivedAgentKeys(AGENT_ID, 0));
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(srcDir);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(srcDir));
 		const rotate = vi.spyOn(core, "rotateAgentWithSeats").mockImplementation(async () => {
 			core.saveAgentKeys(srcDir, AGENT_ID, rotated);
 			return { agent: {} as never, ...REPORT };
@@ -56,7 +56,7 @@ describe("keys rotate", () => {
 	it("prints the whole report as JSON under --json", async () => {
 		const rotated = derivedAgentKeys(AGENT_ID, 1);
 		core.saveAgentKeys(srcDir, AGENT_ID, derivedAgentKeys(AGENT_ID, 0));
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(srcDir);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(srcDir));
 		vi.spyOn(core, "rotateAgentWithSeats").mockImplementation(async () => {
 			core.saveAgentKeys(srcDir, AGENT_ID, rotated);
 			return { agent: {} as never, ...REPORT };

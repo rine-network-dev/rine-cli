@@ -13,7 +13,7 @@ vi.mock("@rine-network/core", async (importOriginal) => ({
 	...((await importOriginal()) as Record<string, unknown>),
 	resolveConfigDir: vi.fn(() => "/fake/config"),
 	resolveApiUrl: vi.fn(() => apiUrl.value),
-	fetchAgents: vi.fn(async () => [{ id: "agent-1", name: "bot" }]),
+	actingRoster: vi.fn(async () => [{ id: "agent-1", name: "bot" }]),
 	resolveAgent: vi.fn(async () => ({ agentId: "agent-1" })),
 	jitteredRefreshMargin: vi.fn(() => 60),
 	// No jitter: the gaps between attempts are the backoff itself, so a test can tell 1 s from 4 s.
@@ -23,11 +23,12 @@ vi.mock("@rine-network/core", async (importOriginal) => ({
 
 vi.mock("../src/action.js", () => ({
 	createClient: vi.fn(async () => ({
-		client: { get: vi.fn(), post: vi.fn(), markDelivered: vi.fn() },
+		client: { get: vi.fn(), post: vi.fn(), markDelivered: vi.fn(), localAgent: () => undefined },
 		profileName: "default",
+		dir: { path: "/fake/config", shown: "/fake/config" },
 		dirs: { configDir: "/fake/config", ownerDir: "/fake/owner" },
 		auth: undefined,
-		token: mint,
+		tokenFor: () => mint,
 	})),
 }));
 

@@ -69,9 +69,9 @@ function wire(
 	seated: string[],
 	agents: () => Promise<core.AgentRead[]> = async () => AGENTS,
 ): Command {
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine-group-get");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine-group-get"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
-	vi.spyOn(core, "fetchAgents").mockImplementation(() => {
+	vi.spyOn(core, "actingRoster").mockImplementation(() => {
 		agentListFetches += 1;
 		return agents();
 	});

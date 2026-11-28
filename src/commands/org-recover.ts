@@ -1,18 +1,20 @@
-import type { Command } from "commander";
 import {
 	type AgentRecovery,
+	type CustodyDirs,
+	DEFAULT_PROFILE,
 	type GapMarker,
 	type GroupReseat,
 	type RecoveryReport,
-	DEFAULT_PROFILE,
 	describeEscrowGaps,
 	performRecovery,
 	resolveApiUrl,
 	restoreOwnerFromPhrase,
 } from "@rine-network/core";
-import { resolveDirs, withErrorHandler } from "../action.js";
-import { printFramedPhrase } from "../phrase-display.js";
+import type { Command } from "commander";
+import { withErrorHandler } from "../action.js";
+import { resolveCustodyDirs } from "../dirs.js";
 import { printError, printJson, printTable } from "../output.js";
+import { printFramedPhrase } from "../phrase-display.js";
 import { promptPassword } from "../prompt.js";
 
 /** Read the phrase without ever letting it reach argv or an echoed prompt. */
@@ -84,11 +86,15 @@ interface RecoverOpts {
 
 /** `--owner-only`: the root and org profile in the owner dir, no request and no other write. */
 async function restoreOwnerOnly(
-	dirs: ReturnType<typeof resolveDirs>,
+	dirs: CustodyDirs,
 	profile: string,
 	json: boolean | undefined,
 ): Promise<void> {
-	const { orgId, orgWords } = restoreOwnerFromPhrase(dirs, profile, await readPhrase());
+	const { orgId, orgWords } = restoreOwnerFromPhrase(
+		dirs,
+		profile,
+		await readPhrase(),
+	);
 	if (json) {
 		printJson({ org_id: orgId, org_words: orgWords });
 		return;
@@ -109,13 +115,13 @@ export function registerOrgRecover(org: Command, program: Command): void {
 			withErrorHandler(program, async (gOpts, opts: RecoverOpts) => {
 				const profile = gOpts.profile ?? DEFAULT_PROFILE;
 				if (opts.ownerOnly) {
-					await restoreOwnerOnly(resolveDirs(), profile, gOpts.json);
+					await restoreOwnerOnly(resolveCustodyDirs(), profile, gOpts.json);
 					return;
 				}
 				const phrase = await readPhrase();
 				const report = await performRecovery(
 					resolveApiUrl(),
-					resolveDirs(),
+					resolveCustodyDirs(),
 					profile,
 					phrase,
 					(words) =>
@@ -148,7 +154,7 @@ export function registerOrgRecover(org: Command, program: Command): void {
 					process.exitCode = 2;
 					return;
 				}
-				printFramedPhrase(resolveDirs().ownerDir, "Recovery phrase");
+				printFramedPhrase(resolveCustodyDirs().ownerDir, "Recovery phrase");
 			}),
 		);
 }

@@ -1,14 +1,17 @@
 import {
 	ACTING_AGENT_HEADER,
+	catchUpFields,
+	catchUpNote,
 	decryptThreadRows,
 	readThreadPage,
 	resolveThreadRef,
+	splitThreadCatchUp,
 	THREAD_REF_SURFACES,
 } from "@rine-network/core";
 import type { Command } from "commander";
 import { withClient } from "../action.js";
 import { actorOption } from "../actor.js";
-import { printJson, printTable } from "../output.js";
+import { printError, printJson, printTable } from "../output.js";
 import { GROUP_REFERENCE_HELP } from "./group-target.js";
 import { HIDE_CONTROL_HELP, withoutControlFrames } from "./hide-control.js";
 import { addInboxCommand } from "./messages-inbox.js";
@@ -39,7 +42,7 @@ function addMessageCommands(parent: Command, program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, actingAgent },
+					{ client, gOpts, dirs: { configDir }, actingAgent },
 					conversationId: string | undefined,
 					opts: { group?: string; agent?: string; limit?: string; hideControl?: boolean },
 				) => {
@@ -70,10 +73,23 @@ function addMessageCommands(parent: Command, program: Command): void {
 						client,
 						null,
 					);
-					const entries = withoutControlFrames(decrypted, opts.hideControl);
+					// Summarised from every row BEFORE control frames are dropped: the
+					// row whose read ran the sync is often one of them.
+					const { entries: bare, catchUp } = splitThreadCatchUp(decrypted);
+					const entries = withoutControlFrames(bare, opts.hideControl);
 
+					// The same sentence `rine read` prints, once per read, on stderr in
+					// both modes (as `rine stream` does), so it survives a
+					// `--hide-control` that leaves no turn and stdout keeps its shape.
+					const note = catchUpNote(catchUp);
+					if (note) printError(note);
 					if (gOpts.json) {
-						printJson(entries);
+						// Always an array: the catch-up pair rides on the first turn.
+						printJson(
+							catchUp && entries[0]
+								? [{ ...entries[0], ...catchUpFields(catchUp) }, ...entries.slice(1)]
+								: entries,
+						);
 					} else {
 						printTable(entries.map(threadRow));
 					}

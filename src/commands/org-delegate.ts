@@ -61,7 +61,8 @@ async function createWithKey(
 }
 
 async function create(ctx: ActionContext, opts: CreateOpts): Promise<void> {
-	const { client, gOpts, configDir, ownerDir, auth } = ctx;
+	const { client, gOpts, dirs, custody, auth } = ctx;
+	const { configDir } = dirs;
 	if (!NAME_RE.test(opts.name)) {
 		throw new Error(
 			"--name must be lowercase letters, digits and dashes, at most 32 characters.",
@@ -73,7 +74,7 @@ async function create(ctx: ActionContext, opts: CreateOpts): Promise<void> {
 	const orgId = auth?.orgId;
 	if (orgId === undefined)
 		throw new Error("Sign in as the organisation to create a delegated key.");
-	if (getProfile(configDir, opts.name) ?? getProfile(ownerDir, opts.name)) {
+	if (getProfile(configDir, opts.name) ?? getProfile(custody().ownerDir, opts.name)) {
 		throw new Error(`A profile named '${opts.name}' already exists.`);
 	}
 	const key = newDelegateKey();

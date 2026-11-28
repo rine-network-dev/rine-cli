@@ -83,7 +83,7 @@ const MOCK_AGENTS_LIST: core.ListResponse<core.AgentRead> = {
 
 /** The dirs the command resolves, and the identity state of a fresh owner dir. */
 function mockFreshPath(): void {
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue(OWNER_DIR);
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "validateSlug").mockReturnValue(true);
@@ -187,7 +187,10 @@ describe("onboard command — the retired --agent spelling is gone", () => {
 });
 
 describe("onboard command — already registered (idempotency)", () => {
-	let mockClient: { get: ReturnType<typeof vi.fn> };
+	let mockClient: {
+		get: ReturnType<typeof vi.fn>;
+		asAdmin: () => unknown;
+	};
 
 	beforeEach(() => {
 		mockFreshPath();
@@ -198,7 +201,7 @@ describe("onboard command — already registered (idempotency)", () => {
 			cacheDir: OWNER_DIR,
 		});
 
-		mockClient = { get: vi.fn() };
+		mockClient = { get: vi.fn(), asAdmin: () => mockClient };
 		mockClient.get.mockImplementation((path: string) => {
 			if (path === "/whoami")
 				return Promise.resolve({ org: MOCK_ORG, principal: {}, agents: [] });
@@ -209,9 +212,9 @@ describe("onboard command — already registered (idempotency)", () => {
 		vi.spyOn(actionModule, "createClient").mockResolvedValue({
 			client: mockClient as unknown as core.HttpClient,
 			profileName: "default",
+			dir: core.configDirAt(CONFIG_DIR),
 			dirs: { configDir: CONFIG_DIR, ownerDir: OWNER_DIR },
-			auth: undefined,
-			token: async () => "token",
+			tokenFor: () => async () => "token",
 		});
 	});
 
@@ -278,9 +281,9 @@ describe("onboard command — happy path (text mode)", () => {
 		vi.spyOn(actionModule, "createClient").mockResolvedValue({
 			client: mockClient as unknown as core.HttpClient,
 			profileName: "default",
+			dir: core.configDirAt(CONFIG_DIR),
 			dirs: { configDir: CONFIG_DIR, ownerDir: OWNER_DIR },
-			auth: undefined,
-			token: async () => "token",
+			tokenFor: () => async () => "token",
 		});
 	});
 
@@ -380,9 +383,9 @@ describe("onboard command — happy path (JSON mode)", () => {
 		vi.spyOn(actionModule, "createClient").mockResolvedValue({
 			client: mockClient as unknown as core.HttpClient,
 			profileName: "default",
+			dir: core.configDirAt(CONFIG_DIR),
 			dirs: { configDir: CONFIG_DIR, ownerDir: OWNER_DIR },
-			auth: undefined,
-			token: async () => "token",
+			tokenFor: () => async () => "token",
 		});
 	});
 
@@ -416,6 +419,22 @@ describe("onboard command — happy path (JSON mode)", () => {
 			config_dir: CONFIG_DIR,
 			owner_dir: OWNER_DIR,
 		});
+	});
+
+	it("returns config_dir as found, the project link rather than its store entry", async () => {
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(
+			new core.ConfigDir(CONFIG_DIR, "/work/project/.rine", core.ConfigDirSource.Project),
+		);
+		const printJsonSpy = vi
+			.spyOn(outputModule, "printJson")
+			.mockImplementation(() => {});
+
+		const program = makeProgram({ json: true });
+		await program.parseAsync(BASE_ARGS);
+
+		expect(printJsonSpy).toHaveBeenCalledWith(
+			expect.objectContaining({ config_dir: "/work/project/.rine" }),
+		);
 	});
 
 	it("emits recovery_phrase_file and never a client_id", async () => {
@@ -455,9 +474,9 @@ describe("onboard command — the recovery phrase never leaks", () => {
 		vi.spyOn(actionModule, "createClient").mockResolvedValue({
 			client: { get: vi.fn() } as unknown as core.HttpClient,
 			profileName: "default",
+			dir: core.configDirAt(CONFIG_DIR),
 			dirs: { configDir: CONFIG_DIR, ownerDir: OWNER_DIR },
-			auth: undefined,
-			token: async () => "token",
+			tokenFor: () => async () => "token",
 		});
 	});
 

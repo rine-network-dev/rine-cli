@@ -83,7 +83,8 @@ export function registerKeysTransfer(keys: Command, program: Command): void {
 		.action(
 			withClient(
 				program,
-				async ({ gOpts, configDir, actingAgent }, opts: { agent?: string; output: string }) => {
+				async ({ gOpts, dir, dirs, actingAgent }, opts: { agent?: string; output: string }) => {
+					const { configDir } = dirs;
 					const agentId = await actingAgent();
 
 					if (!agentKeysExist(configDir, agentId)) {
@@ -95,7 +96,7 @@ export function registerKeysTransfer(keys: Command, program: Command): void {
 					const orgId = orgIdOfAgent(configDir, agentId);
 					if (orgId === undefined) {
 						printError(
-							`Cannot tell which org agent ${agentId} belongs to: no profile in ${configDir} names it`,
+							`Cannot tell which org agent ${agentId} belongs to: no profile in ${dir.shown} names it`,
 						);
 						process.exitCode = 1;
 						return;
@@ -138,7 +139,7 @@ export function registerKeysTransfer(keys: Command, program: Command): void {
 				}
 
 				saveAgentKeys(
-					resolveConfigDir(),
+					resolveConfigDir().path,
 					data.agent_id,
 					agentKeysFromPrivate({
 						signing: fromBase64Url(data.signing_private_key),

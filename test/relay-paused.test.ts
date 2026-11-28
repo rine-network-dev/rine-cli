@@ -32,7 +32,7 @@ vi.mock("@rine-network/core", async (importOriginal) => {
 		...orig,
 		resolveConfigDir: vi.fn(() => "/fake/config"),
 		resolveApiUrl: vi.fn(() => "http://localhost:7001"),
-		fetchAgents: vi.fn(async () => [{ id: AGENT_ID, name: "bot" }]),
+		actingRoster: vi.fn(async () => [{ id: AGENT_ID, name: "bot" }]),
 		resolveAgent: vi.fn(async () => ({ agentId: AGENT_ID })),
 		formatError: vi.fn((e: unknown) => String(e)),
 		loadHookSecret: vi.fn(() => "hook-secret"),
@@ -74,9 +74,10 @@ vi.mock("../src/action.js", () => ({
 			post: vi.fn(),
 		},
 		profileName: "default",
+		dir: { path: "/fake/config", shown: "/fake/config" },
 		dirs: { configDir: "/fake/config", ownerDir: "/fake/owner" },
 		auth: undefined,
-		token: (opts?: { force?: boolean }) => mockToken(opts),
+		tokenFor: () => (opts?: { force?: boolean }) => mockToken(opts),
 	})),
 }));
 

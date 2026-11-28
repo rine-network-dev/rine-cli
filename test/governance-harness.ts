@@ -64,7 +64,7 @@ export function useGovernanceHarness(): void {
 		vi.spyOn(console, "error").mockImplementation(
 			(m) => void h.out.push(String(m)),
 		);
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue(join(h.dir, "config"));
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(join(h.dir, "config")));
 		vi.spyOn(core, "resolveOwnerDir").mockReturnValue(join(h.dir, "owner"));
 		vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 		vi.spyOn(core, "resolveAuth").mockImplementation(

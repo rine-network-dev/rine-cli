@@ -78,7 +78,8 @@ export function registerSend(parent: Command, program: Command): void {
 						marker?: boolean;
 					},
 				) => {
-					const { client, gOpts, configDir, actingAgent } = ctx;
+					const { client, gOpts, actingAgent } = ctx;
+					const { configDir } = ctx.dirs;
 					const result = resolvePayload(opts.payload, opts.payloadFile);
 					if ("error" in result) {
 						printError(result.error);

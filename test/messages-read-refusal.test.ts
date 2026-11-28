@@ -50,7 +50,7 @@ const GROUP_MESSAGE = {
 beforeEach(() => {
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
@@ -63,7 +63,7 @@ beforeEach(() => {
 			return Promise.reject(new Error(`Unknown path: ${path}`));
 		},
 	);
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: AGENT_ID, handle: "bot@org.rine.network" } as never,
 	]);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: AGENT_ID });

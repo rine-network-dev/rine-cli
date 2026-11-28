@@ -103,7 +103,7 @@ beforeEach(() => {
 		jsons.push(v);
 	});
 
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);

@@ -16,7 +16,7 @@ let requests: { method: string; url: string; body: unknown }[];
 
 function wire(): Command {
 	requests = [];
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine-agent-update");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine-agent-update"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);

@@ -18,9 +18,9 @@ const MEMBER = "22222222-2222-4222-8222-222222222222";
 let printed: string[];
 
 function wire(extra: Record<string, unknown>): Command {
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine-group-posting");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine-group-posting"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([]);
+	vi.spyOn(core, "actingRoster").mockResolvedValue([]);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
 	vi.spyOn(core, "getOrRefreshToken").mockResolvedValue("test-token");

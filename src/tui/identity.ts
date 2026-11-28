@@ -7,6 +7,7 @@ import {
 	OrgReader,
 	ReadKey,
 	TokenBucket,
+	configDirAt,
 	hasRoot,
 	holdsBranchKeys,
 	resolveApiUrl,
@@ -53,8 +54,9 @@ export interface IdentityInput {
 
 /** The org id comes from the root itself, never from a server answer. */
 export function resolveIdentity(input: IdentityInput = {}): IdentityResult {
-	const configDir = input.configDir ?? resolveConfigDir();
-	const ownerDir = input.ownerDir ?? resolveOwnerDir();
+	const dir = input.configDir === undefined ? resolveConfigDir() : configDirAt(input.configDir);
+	const configDir = dir.path;
+	const ownerDir = input.ownerDir ?? resolveOwnerDir(dir);
 	if (hasRoot(ownerDir)) {
 		const key = ReadKey.fromOwnerDir(ownerDir);
 		const bucket = new TokenBucket();

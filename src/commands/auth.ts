@@ -1,5 +1,6 @@
 import type { Command } from "commander";
-import { resolveDirs, withClient, withErrorHandler } from "../action.js";
+import { withClient, withErrorHandler } from "../action.js";
+import { resolveDirs } from "../dirs.js";
 import {
 	DEFAULT_PROFILE,
 	type WhoAmIRead,

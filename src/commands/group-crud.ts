@@ -48,7 +48,7 @@ async function evictionState(
 ): Promise<boolean | null> {
 	if (!groupIsMls(group)) return null;
 	try {
-		return isEvictedFrom(ctx.configDir, await ctx.actingAgent(), group.id);
+		return isEvictedFrom(ctx.dirs.configDir, await ctx.actingAgent(), group.id);
 	} catch {
 		return null;
 	}

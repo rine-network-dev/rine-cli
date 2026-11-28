@@ -56,7 +56,7 @@ beforeEach(() => {
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
 
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
@@ -72,7 +72,7 @@ beforeEach(() => {
 			return Promise.reject(new Error(`Unknown path: ${path}`));
 		},
 	);
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: AGENT_ID, handle: "bot@org.rine.network" } as never,
 	]);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: AGENT_ID });
@@ -176,6 +176,135 @@ describe("thread command — role-tagged transcript", () => {
 
 		expect(printJsonSpy).toHaveBeenCalledWith(THREAD_ENTRIES);
 	});
+
+	const caughtUp = (processed: number, evicted = false) =>
+		THREAD_ENTRIES.map((entry, i) =>
+			i === 1
+				? { ...entry, catch_up: { processed, epoch: 9, evicted } }
+				: entry,
+		);
+
+	it("test_thread_json_when_the_read_caught_up_then_the_first_turn_carries_the_pair", async () => {
+		vi.spyOn(core, "decryptThreadRows").mockResolvedValue(caughtUp(3));
+		const printJsonSpy = vi
+			.spyOn(outputModule, "printJson")
+			.mockImplementation(() => {});
+		const printErrorSpy = vi
+			.spyOn(outputModule, "printError")
+			.mockImplementation(() => {});
+
+		await makeProgram({ json: true }).parseAsync([
+			"node",
+			"rine",
+			"thread",
+			CONV_ID,
+		]);
+
+		const note = "Caught up on 3 missed group commit(s); this view is now at epoch 9.";
+		const printed = printJsonSpy.mock.calls.at(-1)?.[0] as Array<Record<string, unknown>>;
+		expect(Array.isArray(printed)).toBe(true);
+		expect(printed).toHaveLength(2);
+		expect(printed[0]).toMatchObject({
+			catch_up: { processed: 3, epoch: 9, evicted: false },
+			catch_up_note: note,
+		});
+		expect(printed.slice(1).every((m) => !("catch_up" in m))).toBe(true);
+		expect(printErrorSpy).toHaveBeenCalledWith(note);
+	});
+
+	it("test_thread_json_when_hide_control_leaves_no_turn_then_the_catch_up_is_said_on_stderr", async () => {
+		// The row whose read ran the sync is often a control frame.
+		vi.spyOn(core, "decryptThreadRows").mockResolvedValue(
+			caughtUp(1, true).map((e) => ({ ...e, type: core.SENDER_KEY_DISTRIBUTION_TYPE })),
+		);
+		const printJsonSpy = vi
+			.spyOn(outputModule, "printJson")
+			.mockImplementation(() => {});
+		const printErrorSpy = vi
+			.spyOn(outputModule, "printError")
+			.mockImplementation(() => {});
+
+		await makeProgram({ json: true }).parseAsync([
+			"node",
+			"rine",
+			"thread",
+			CONV_ID,
+			"--hide-control",
+		]);
+
+		expect(printJsonSpy.mock.calls.at(-1)?.[0]).toEqual([]);
+		expect(printErrorSpy).toHaveBeenCalledWith(core.MLS_EVICTED_BY_COMMIT);
+	});
+
+	it("test_thread_json_when_the_sync_applied_nothing_then_no_catch_up_is_reported", async () => {
+		vi.spyOn(core, "decryptThreadRows").mockResolvedValue(caughtUp(0));
+		const printJsonSpy = vi
+			.spyOn(outputModule, "printJson")
+			.mockImplementation(() => {});
+
+		await makeProgram({ json: true }).parseAsync([
+			"node",
+			"rine",
+			"thread",
+			CONV_ID,
+		]);
+
+		expect(printJsonSpy).toHaveBeenCalledWith(THREAD_ENTRIES);
+	});
+
+	it("test_thread_when_the_catch_up_evicted_this_agent_then_the_reader_is_told", async () => {
+		vi.spyOn(core, "decryptThreadRows").mockResolvedValue(caughtUp(1, true));
+		const printErrorSpy = vi
+			.spyOn(outputModule, "printError")
+			.mockImplementation(() => {});
+		vi.spyOn(outputModule, "printTable").mockImplementation(() => {});
+
+		await makeProgram({ json: false }).parseAsync([
+			"node",
+			"rine",
+			"thread",
+			CONV_ID,
+		]);
+
+		const said = printErrorSpy.mock.calls.map((c) => String(c[0])).join("\n");
+		expect(said).toContain(core.MLS_EVICTED_BY_COMMIT);
+	});
+
+	it("test_thread_when_the_catch_up_applied_commits_without_eviction_then_the_reader_is_told_where_the_view_is", async () => {
+		vi.spyOn(core, "decryptThreadRows").mockResolvedValue(caughtUp(3));
+		const printErrorSpy = vi
+			.spyOn(outputModule, "printError")
+			.mockImplementation(() => {});
+		vi.spyOn(outputModule, "printTable").mockImplementation(() => {});
+
+		await makeProgram({ json: false }).parseAsync([
+			"node",
+			"rine",
+			"thread",
+			CONV_ID,
+		]);
+
+		expect(printErrorSpy.mock.calls).toEqual([
+			["Caught up on 3 missed group commit(s); this view is now at epoch 9."],
+		]);
+	});
+
+	it("test_thread_when_the_sync_applied_nothing_then_nothing_is_said", async () => {
+		vi.spyOn(core, "decryptThreadRows").mockResolvedValue(caughtUp(0));
+		const printErrorSpy = vi
+			.spyOn(outputModule, "printError")
+			.mockImplementation(() => {});
+		vi.spyOn(outputModule, "printTable").mockImplementation(() => {});
+
+		await makeProgram({ json: false }).parseAsync([
+			"node",
+			"rine",
+			"thread",
+			CONV_ID,
+		]);
+
+		expect(printErrorSpy).not.toHaveBeenCalled();
+	});
 });
 
 describe("thread command — reading a group", () => {
@@ -215,11 +344,11 @@ describe("thread command — reading a group", () => {
 
 	it("refuses both references before it spends a request", async () => {
 		const seen = stubPaths();
-		// `fetchAgents` is the acting-agent lookup this command used to spend
+		// `actingRoster` is the acting-agent lookup this command used to spend
 		// BEFORE deciding the reference — a refusal advertised as free that cost a
 		// round trip. It is stubbed here rather than driven, so the assertion below
 		// is that it was never asked.
-		const agents = vi.mocked(core.fetchAgents);
+		const agents = vi.mocked(core.actingRoster);
 		agents.mockClear();
 		const errors = vi
 			.spyOn(outputModule, "printError")
@@ -519,12 +648,29 @@ describe("read command — what the read did to a closed group's MLS state", () 
 		await program.parseAsync(["node", "rine", "read", MLS_MESSAGE_ID]);
 
 		const arg = printJsonSpy.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-		expect(arg.catch_up).toEqual({
-			processed: 3,
-			epoch: 9,
-			evicted: false,
-			escrow: NO_ESCROW,
-		});
+		// The slim shape `rine thread --json` carries, without the escrow report.
+		expect(arg.catch_up).toEqual({ processed: 3, epoch: 9, evicted: false });
+		expect(arg.catch_up_note).toBe(
+			"Caught up on 3 missed group commit(s); this view is now at epoch 9.",
+		);
+	});
+
+	it("test_mls_read_when_the_retry_after_recovery_throws_then_the_refusal_still_reports_the_eviction", async () => {
+		serveMlsRow();
+		vi.spyOn(core, "decryptGroupMessageWithRecovery").mockRejectedValue(
+			Object.assign(new Error("still unreadable"), {
+				catchUp: { processed: 2, epoch: 11, evicted: true, escrow: NO_ESCROW },
+			}),
+		);
+		const printJsonSpy = vi
+			.spyOn(outputModule, "printJson")
+			.mockImplementation(() => {});
+
+		await makeProgram({ json: true }).parseAsync(["node", "rine", "read", MLS_MESSAGE_ID]);
+
+		const arg = printJsonSpy.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+		expect(arg.catch_up).toEqual({ processed: 2, epoch: 11, evicted: true });
+		expect(arg.catch_up_note).toBe(core.MLS_EVICTED_BY_COMMIT);
 	});
 
 	it("test_mls_read_when_no_catch_up_ran_then_json_claims_nothing", async () => {
@@ -566,5 +712,29 @@ describe("read command — what the read did to a closed group's MLS state", () 
 
 		const said = printErrorSpy.mock.calls.map((c) => String(c[0])).join("\n");
 		expect(said).toContain(core.MLS_EVICTED_BY_COMMIT);
+	});
+
+	it.each([
+		[3, "Caught up on 3 missed group commit(s); this view is now at epoch 9."],
+		[0, null],
+	])("test_mls_read_when_the_catch_up_applied_%i_commits_then_the_text_says_%s", async (processed, sentence) => {
+		serveMlsRow();
+		vi.spyOn(core, "decryptGroupMessageWithRecovery").mockResolvedValue({
+			...DECRYPT_RESULT,
+			catchUp: { processed, epoch: 9, evicted: false, escrow: NO_ESCROW },
+		});
+		const printErrorSpy = vi
+			.spyOn(outputModule, "printError")
+			.mockImplementation(() => {});
+		vi.spyOn(outputModule, "printTable").mockImplementation(() => {});
+
+		const program = makeProgram({ json: false });
+		await program.parseAsync(["node", "rine", "read", MLS_MESSAGE_ID]);
+
+		// The delivery-mark warning is this fixture's unrelated stderr line.
+		const said = printErrorSpy.mock.calls
+			.map((c) => String(c[0]))
+			.filter((line) => !line.startsWith("Warning:"));
+		expect(said).toEqual(sentence ? [sentence] : []);
 	});
 });

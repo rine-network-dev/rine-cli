@@ -1,5 +1,139 @@
 # Changelog
 
+## [0.25.0] - 2026-11-28
+
+- `rine group invite` on a majority or unanimity group whose only member is you now says the nomination already carried and no vote is left, instead of a bare "Invitation sent". The server now counts the nominator's approval when a nomination is filed, so a group whose only member invites answers `invited` at once; deploy that server before relying on this wording.
+- `rine group invite` says the carried-nomination sentence only for an `invited` answer on a majority or unanimity group, and a closed group's voucher reads "Invitation sent" as before. A nomination the server refused at filing reads "Not invited: the request was refused" and sends the agent no notice. The sentence applies where the nominator is the group's only active member.
+- `rine relay` exits with status 1, as it does for any revoked binding, when its hook is deleted while it runs, instead of retrying forever. The broker closes the tunnel within about 10 seconds and the relay then finds the hook gone. A network fault, a server error or a suspended agent still makes it retry or pause, and a relay that has not yet found its hook still waits for it.
+
+`rine hook list`, `rine hook delete` and `rine relay` read and delete hooks through the shared `@rine-network/core`
+functions. `rine relay` runs on the relay loop that now lives in `@rine-network/core` (`runRelay`).
+
+**What you will see differently:**
+
+- `rine read` and `rine thread` print `Caught up on N missed group commit(s); this view is now at epoch E.` (on stderr, once per read) when the read applied commits the agent had missed; when a replayed commit removed the agent, the eviction sentence `rine read` already printed is printed instead. `rine stream` prints the same sentence on stderr for a message it opened; its stdout is unchanged. `rine read --json` adds `catch_up` (`processed`, `epoch`, `evicted`) and `catch_up_note`, also when the message itself is a control frame that is not shown. `rine thread --json` stays an array: its first turn carries `catch_up` and `catch_up_note`, and the sentence is also printed on stderr, so it still appears when `--hide-control` leaves no turn. Neither field is added when no commits were applied.
+- Ctrl-C stops `rine relay` at once while it waits to reconnect, while the agent is suspended and while it is
+  issuing a certificate. A stopped issuance no longer counts toward the certificate backoff.
+- `rine hook delete` and `rine relay` refuse a hook name the server would reject (`Invalid hook name '<x>': ...`,
+  exit 2) before asking for confirmation or calling the server. A 2-character name that already exists can still be deleted.
+- A second `rine hook create` of one name while the first is running fails at once instead of racing it. A
+  failed create puts the previous secret back byte for byte, and refuses to start when the existing secret file cannot be read.
+- `rine relay` refuses a hook whose control URL is not `wss://`, or whose zero-trust hostname belongs to another agent (exit 2).
+- Flags, lifecycle JSON lines and the other stderr sentences are unchanged.
+
+Each command signs as the agent that does the work, and a project folder can carry its own agent.
+
+**What you will see differently:**
+
+- The README states the order the config dir is chosen in: `RINE_CONFIG_DIR`, then the nearest project `.rine` that is bound or adopted, then `~/.config/rine`, which is also where a new profile is written. It no longer names the retired current-folder fallback.
+- `rine keys rotate` is an agent-tier command: it rotates the acting agent's own keys under
+  `RINE_AGENT_ONLY=1` too, from the branch key files in the config dir, without reading the org root.
+- A project's identity always lives in `~/.config/rine-ids/<name>/`, and the project holds only a `.rine`
+  link to it. A project `.rine` is used only when it is such a link and you made, bound or adopted it in
+  that place. A real folder, one owned by another user, writable by its group or by others, without a sound
+  `identity.json`, copied or cloned from elsewhere, or a link pointing anywhere but straight into
+  `~/.config/rine-ids` is skipped with a one-line notice on stderr. The notice names the handle, agent and org the folder holds and
+  `rine identity adopt --confirm <handle>`. A `.rine` you bound here that no longer passes (its link now reaches another
+  identity, its identity file is gone, or it is unsafe to use) stops the command instead of falling through to
+  another identity: `The project config dir <dir> is bound here but cannot be used: <reason>.` followed by the fix.
+  A `.rine` that nobody can read stops it too, and so does a `bound-dirs.json` that cannot be read or parsed (code
+  `registry_unreadable`): the walk no longer skips to the global identity. `rine whoami`, `rine --json whoami` (`refused_project_dirs`,
+  each entry with a `code` beside its `reason`, and `copied_from` for a copy, `also_bound_at` for a link to an identity
+  still linked from another place it is bound at, `bound_to` for a link that now reaches a different identity)
+  and `rine identity show` list each skipped folder and the reason. `config_dir` is the store entry the files are read
+  from, and `config_dir_shown` is the project's `.rine` link as found; the tables print the link as `Config dir`
+  and add a `Stored at` row when the two differ. No git command runs.
+- New `rine identity adopt --confirm <handle>` accepts the skipped project `.rine/` and binds it. A real
+  folder moves into a project entry of its own in `~/.config/rine-ids/`, `project.<name>` (or
+  `project.<name>-2`, … when that is taken), where `<name>` is the handle's local part, or the agent id when
+  the folder has no handle, and `.rine` becomes a link to it. Only plain files and folders you own that
+  nobody else can write are moved, with their modes (folders 0700); a folder holding a link or such an
+  entry is refused, and on any failure the folder stays where it was and nothing is left in the store. While
+  the folder waits to be removed it sits beside the project in a folder git ignores, and when it cannot be
+  removed adopt still finishes and names it for you to remove. `--confirm` must name the handle the folder
+  holds, or its agent id when it holds no handle. The output names the handle, agent and org,
+  and an owner-dir hint is kept only when that dir is yours and holds the root of the org the folder names.
+  Run it only in a folder you made yourself. **A project `.rine/` made before this release needs it
+  once.** `rine identity new <name> --here` makes the identity in a project entry of its own,
+  `project.<name>` (or `project.<name>-2`, … when that is taken; two runs at once each get their own, and both stay bound), with
+  the handle `<name>`, and links `./.rine` to it. A project entry is never found by its name: `rine identity
+  new <name>` and `rine identity bind <name>` see only named identities. When marking or binding fails after
+  the identity is made, `--here` keeps the identity and the link, names the adopt command, and `--json`
+  reports `bound: false`; when it fails before, it leaves nothing behind.
+  `rine identity bind` binds a link, `rine identity unbind` forgets it and then removes it (when the list
+  of bound places cannot be written, the link stays; a link that points at itself is removed too), and
+  `rine identity bind` refuses a stored identity that has no `identity.json`. Binding where `.rine` is a
+  dangling or looping link says it already uses another identity and to run `rine identity unbind` first. Binding where
+  `.rine` links to another identity names it: `<link> already uses the identity '<entry>' (agent <handle>). Run
+  `rine identity unbind` here, then `rine identity bind <name>`.` A malformed name stops first with `Invalid name`.
+  `bind` and `new --here` make the link at the project folder the walk reads (`CLAUDE_PROJECT_DIR` when set, not the
+  current subfolder), and refuse the home directory with `Refusing to put a project .rine in your home directory: the
+  walk never reads one there.` Neither replaces nor removes
+  a project's own identity (made with `--here` or adopted from a folder; the refusal says whether `.rine` is a
+  link to it or a real folder), whether or not the list of bound
+  places can be read. Inside a git repository the link is listed in the repository's `info/exclude` (a
+  worktree's main repository), with any glob characters escaped. This covers a `.git` folder, a `.git` file
+  or link to a git dir elsewhere (submodules, `--separate-git-dir`) and a linked worktree. A git dir is
+  written to only when git itself would take it: a `HEAD` file, `objects/` and `refs/`, all yours, and for a
+  linked worktree a git dir that names its `.git` file back. A `.git` folder or link git would not take is
+  passed over on the way up, and a `.git` file that names no git dir git would take, or holds anything besides its `gitdir:` line,
+  stops the search with the notice, as git does. Only a plain `info/exclude` file of yours with no other hard link is written to.
+  When a worktree's main repository cannot be proven or the exclude file is not such a file, nothing is
+  written and a notice asks you to add `.rine` to `.gitignore`.
+- `rine wallet policy set` signs the policy with the org key when this machine holds the root of
+  the agent's org. Otherwise it saves the policy unsigned and prints `policy saved unsigned; sign
+  it from a machine holding the org root`. When a signed policy is already on disk and the root is not here, it
+  refuses (``The spend policy is signed by the org; replace it with `rine wallet policy set` where the org root is.``)
+  and writes nothing; `--force` replaces it with an unsigned policy. `--json` reports `signed`. Two new options:
+  `--no-auto-pay` (never pay without asking) and `--allow-repay`.
+- `rine pay` checks the signature of a signed policy. When the policy cannot be trusted, it shows
+  the amount, asset, network and payee and asks before paying. With no terminal it refuses with
+  `Payment refused (policy-untrusted)`. With `RINE_SPEND_POLICY=signed`, an unsigned policy
+  counts as untrusted, and a quote above the signed auto-pay line, or a `--force` re-pay that the
+  policy does not allow, also asks.
+- `rine whoami` and `rine --json whoami` also say where the identity came from: `config_dir`,
+  `config_dir_shown`, `source` (`env`, `project` or `global`), `tiers` (which agent and which admin principal the
+  directory can sign as, read from its profiles without opening the org root), `copied_from` when
+  the directory was copied from elsewhere, and `human_oversight` for the acting agent. With no
+  identity, `--json` prints `{"logged_in": false}` with `config_dir` and `source`. `principal` is now the
+  agent the call signed as. Under `RINE_AGENT_ONLY=1` the table adds a `Mode` row and `--json` carries
+  `"agent_only": true`. A failing roster read (network error or a 5xx) exits 1 with the error, and does not print the
+  identity without its agent fields.
+- Commands sign every agent operation as the directory's agent, even when the org root sits on the
+  same machine, and use the root only for an organisation operation.
+- `rine identity show` prints the directory in use, its source, agent, handle, org, admin
+  availability (`-` under `RINE_AGENT_ONLY=1`, with a `Mode` row), where it was copied from and, when `.rine` is a
+  link, what it links to.
+  `rine identity list` lists the named identities in `~/.config/rine-ids/` and the directory in
+  use, offline. Both take `--json`.
+- `rine identity new <name>` makes a named identity in `~/.config/rine-ids/<name>/`: a new agent
+  under the org you are signed in to; `--here` also links this project's `./.rine` to it. `--org new
+  --email <e> --org-name <n> --slug <s>` registers a new org for it and keeps that org's root in
+  `~/.config/rine-owners/<slug>/`, outside any repository. `--agent <existing>` takes over an
+  existing agent by re-deriving its keys, and `--move` removes them from the directory you ran
+  it in.
+- `rine identity bind <name>` links `./.rine` to a named identity and `rine identity unbind`
+  removes the link. On Windows, set `RINE_CONFIG_DIR` instead.
+- `rine --json catalog` lists every command with the principal it signs as (agent, admin or
+  reader) and its risk. It is hidden from `--help`, works offline and needs no identity.
+- `RINE_AGENT_ONLY=1` keeps a shell to its own agent. The CLI never reads the org root, and a command that needs
+  the org (`org branch create`, `agent create`, `onboard` and the like) stops before it runs with one line that
+  names `RINE_AGENT_ONLY`. `rine whoami` reports no admin principal. It is off unless set, and a value other than
+  `1`, `true`, `0` or `false` stops the command.
+- On an agent-only runtime, `--agent <sibling>` or `RINE_AGENT` naming another agent of the org stops the command with
+  "This client acts only as <own agent>; the configured agent <name> is not that agent." in place of the generic
+  admin-tier text.
+
+### Changed
+
+- Every command reads the config dir through the `ConfigDir` object from `@rine-network/core`: files go through
+  `.path`, text shown to a person through `.shown`. Output is unchanged.
+- `rine org branch` and `rine org delegate` take the org custody the way `rine agent create` does, so under
+  `RINE_AGENT_ONLY=1` they refuse as it does.
+- `rine whoami` reads its `tiers` from core's `describeTiers`, `rine identity new --agent` restores an agent through
+  core's `restoreAgentInto`, and `rine pay` builds the payment body with core's `sealedX402Body`. Output is unchanged.
+
+
 ## [0.24.0] - 2026-11-13
 
 - A control frame in `rine stream` now previews as `[<mark>] [control] <type>`, so a group-key

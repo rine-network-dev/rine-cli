@@ -20,12 +20,12 @@ beforeEach(() => {
 	CONFIG_DIR = fs.mkdtempSync(join(tmpdir(), "rine-wallet-test-"));
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
 	vi.spyOn(core, "getOrRefreshToken").mockResolvedValue("test-token");
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: AGENT_ID, name: "bot" },
 	] as never);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: AGENT_ID });
@@ -160,6 +160,8 @@ describe("rine wallet policy", () => {
 			allowedAssets: ["EURC", "USDC"],
 			allowedNetworks: ["eip155:8453"],
 			autoPayThreshold: "0.50",
+			autoPay: true,
+			allowRepay: false,
 		});
 	});
 

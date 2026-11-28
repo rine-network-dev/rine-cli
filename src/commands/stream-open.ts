@@ -8,6 +8,7 @@ import {
 	type HttpClient,
 	type MessageDecryptResult,
 	type SenderKeyUnavailableError,
+	type ThreadCatchUp,
 	type VerificationStatus,
 	ENCRYPTION_VERSION_HYBRID_V2,
 	agentKeysExist,
@@ -19,6 +20,8 @@ import {
 	isAuthenticityFailure,
 	isGroupEncryptionVersion,
 	isSettledRow,
+	recoveredCatchUp,
+	reportedCatchUp,
 } from "@rine-network/core";
 import { a2aCleartextPreview } from "./stream-cleartext.js";
 
@@ -50,6 +53,12 @@ export interface OpenedStreamMessage {
 	 * not here — the one decrypt failure the preview can explain.
 	 */
 	readonly unavailable: SenderKeyUnavailableError | null;
+	/**
+	 * What opening this row did to a closed group's local MLS state: from the
+	 * decrypt, or from the error a recovered read still threw. Absent when no
+	 * sync ran.
+	 */
+	readonly catchUp: ThreadCatchUp | undefined;
 }
 
 /**
@@ -75,6 +84,7 @@ export async function openStreamMessage(
 	let result: MessageDecryptResult | undefined;
 	let unavailable: SenderKeyUnavailableError | null = null;
 	let forgedStatus: VerificationStatus | undefined;
+	let thrown: unknown;
 
 	// The envelope's claim of authorship is checked against the sender the server
 	// authenticated on the event. An event without one carries nothing to check it
@@ -109,6 +119,7 @@ export async function openStreamMessage(
 			} catch (err) {
 				// A refused author is a verdict, not a missing key; any other failure
 				// stays the generic line.
+				thrown = err;
 				forgedStatus = groupAuthenticityStatus(err) ?? undefined;
 				unavailable = asSenderKeyUnavailable(err, data.group_id);
 			}
@@ -131,7 +142,10 @@ export async function openStreamMessage(
 			ingestSenderKeyDistribution(configDir, agentId, data.type ?? "", result);
 		}
 	}
-	return { data, cleartext, attempted, result, forgedStatus, unavailable };
+	const { catch_up: catchUp } = result
+		? reportedCatchUp(result)
+		: recoveredCatchUp(thrown);
+	return { data, cleartext, attempted, result, forgedStatus, unavailable, catchUp };
 }
 
 /**

@@ -101,7 +101,7 @@ export function registerFulfill(program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, actingAgent },
+					{ client, gOpts, dirs: { configDir }, actingAgent },
 					messageId: string,
 					opts: {
 						agent?: string;

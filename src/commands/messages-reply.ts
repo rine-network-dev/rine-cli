@@ -32,7 +32,7 @@ export function addReplyCommand(parent: Command, program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, actingAgent },
+					{ client, gOpts, dirs: { configDir }, actingAgent },
 					messageId: string,
 					opts: { type?: string; payload?: string; payloadFile?: string },
 				) => {

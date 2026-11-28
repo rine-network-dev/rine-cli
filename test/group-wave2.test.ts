@@ -84,12 +84,12 @@ beforeEach(() => {
 	vi.spyOn(outputModule, "printTable").mockImplementation(() => {});
 	vi.spyOn(outputModule, "printMutationOk").mockImplementation(() => {});
 
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
 	vi.spyOn(core, "getOrRefreshToken").mockResolvedValue("test-token");
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: ADMIN_ID, handle: "admin@acme.rine.network" },
 	] as never);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: ADMIN_ID });
@@ -649,6 +649,64 @@ describe("group invite — a nomination posts no commit, and still tells the nom
 
 		expect(printed.join("\n")).toContain("Nomination filed");
 		expect(printed.join("\n")).not.toContain("Invitation sent");
+	});
+
+	it("says a nomination its own approval carried left no vote, never that one is owed", async () => {
+		vi.spyOn(core, "addMlsGroupMembers").mockResolvedValue(admissionResult());
+		stubHttp({
+			get: {
+				[`/groups/${GROUP_ID}`]: group({ enrollment_policy: "majority" }),
+			},
+			// A sole member's nomination: the server counted it at filing.
+			post: { [`/groups/${GROUP_ID}/invite`]: { ...NOMINATION, status: "invited" } },
+		});
+
+		await run(["invite", GROUP_ID, "--invitee", ALICE]);
+
+		const said = printed.join("\n");
+		expect(said).toContain("Invitation sent");
+		expect(said).toContain("the nomination already carried");
+		expect(said).not.toContain("Nomination filed");
+	});
+
+	it("says a nomination the server refused at filing was refused, and reaches nobody", async () => {
+		const admit = vi
+			.spyOn(core, "addMlsGroupMembers")
+			.mockResolvedValue(admissionResult());
+		const notify = vi
+			.spyOn(core, "sendGroupInviteNotification")
+			.mockResolvedValue(undefined);
+		stubHttp({
+			get: {
+				[`/groups/${GROUP_ID}`]: group({ enrollment_policy: "majority" }),
+			},
+			post: { [`/groups/${GROUP_ID}/invite`]: { ...NOMINATION, status: "denied" } },
+		});
+
+		await run(["invite", GROUP_ID, "--invitee", ALICE]);
+
+		const said = printed.join("\n");
+		expect(said).toContain("Not invited: the request was refused");
+		expect(said).not.toContain("Invitation sent");
+		expect(said).not.toContain("already carried");
+		expect(admit).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
+	});
+
+	it("keeps a closed group's voucher head free of the voting-group sentence", async () => {
+		vi.spyOn(core, "addMlsGroupMembers").mockResolvedValue(admissionResult());
+		stubHttp({
+			get: { [`/groups/${GROUP_ID}`]: group({ enrollment_policy: "closed" }) },
+			post: {
+				[`/groups/${GROUP_ID}/invite`]: { ...NOMINATION, status: "invited" },
+			},
+		});
+
+		await run(["invite", GROUP_ID, "--invitee", ALICE]);
+
+		const said = printed.join("\n");
+		expect(said).toContain("Invitation sent");
+		expect(said).not.toContain("already carried");
 	});
 });
 

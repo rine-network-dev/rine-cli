@@ -1,5 +1,3 @@
-import type { Command } from "commander";
-import { createClient, resolveDirs, withErrorHandler } from "../action.js";
 import {
 	type AgentRead,
 	DEFAULT_PROFILE,
@@ -8,16 +6,23 @@ import {
 	compareVerificationWordsForAgent,
 	hasSpiffeEndpoint,
 	performAgentCreation,
-	performRegistration,
 	resolveApiUrl,
 	resolveAuth,
+	resolveConfigDir,
 	validateSlug,
 	verificationWordsLines,
 } from "@rine-network/core";
+import type { Command } from "commander";
+import { createClient, withErrorHandler } from "../action.js";
 import { toAgentRow } from "../agent-format.js";
-import { EXPOSURE_OPTION_HELP, announceExposure, exposurePreset } from "./agent-exposure-create.js";
-import { announcePhrase } from "../phrase-display.js";
+import { custodyDirsOf } from "../dirs.js";
 import { printError, printJson, printTable } from "../output.js";
+import {
+	EXPOSURE_OPTION_HELP,
+	announceExposure,
+	exposurePreset,
+} from "./agent-exposure-create.js";
+import { registerOrg } from "./register-org.js";
 
 export function registerOnboard(program: Command): void {
 	program
@@ -27,10 +32,7 @@ export function registerOnboard(program: Command): void {
 		.requiredOption("--name <name>", "Organisation name")
 		.requiredOption("--slug <slug>", "Organisation slug")
 		.requiredOption("--agent-name <name>", "Name for the first agent")
-		.option(
-			"--[no-]human-oversight",
-			"Require human oversight (default: true)",
-		)
+		.option("--[no-]human-oversight", "Require human oversight (default: true)")
 		.option("--unlisted", "Mark agent as unlisted (not in public directory)")
 		.option("--exposure <preset>", EXPOSURE_OPTION_HELP)
 		.option(
@@ -60,7 +62,8 @@ export function registerOnboard(program: Command): void {
 				) => {
 					const exposure = exposurePreset(opts.exposure);
 					const profile = gOpts.profile ?? DEFAULT_PROFILE;
-					const dirs = resolveDirs();
+					const dir = resolveConfigDir();
+					const dirs = custodyDirsOf(dir);
 					const apiUrl = resolveApiUrl();
 
 					// Slug validation before PoW
@@ -76,9 +79,11 @@ export function registerOnboard(program: Command): void {
 					// Idempotency guard: a resolvable identity means this owner dir
 					// already holds an org root, so there is nothing to register.
 					if (resolveAuth(dirs, gOpts.profile) !== undefined) {
-						const { client } = await createClient(apiUrl, gOpts.profile);
+						const { client } = await createClient({ apiUrl, dir, profile: gOpts.profile });
 						const { org } = (await client.get("/whoami")) as WhoAmIRead;
-						const agents = (await client.get("/agents")) as ListResponse<AgentRead>;
+						const agents = (await client.asAdmin().get(
+							"/agents",
+						)) as ListResponse<AgentRead>;
 
 						if (gOpts.json) {
 							printJson({ status: "already_registered", org, agents });
@@ -98,43 +103,24 @@ export function registerOnboard(program: Command): void {
 					}
 
 					// Registration flow
-					process.stderr.write(
-						"By registering, you accept the rine terms of service and privacy policy:\n" +
-							"  https://rine.network/terms.html\n" +
-							"  https://rine.network/privacy.html\n",
-					);
-
-					const progressStream = gOpts.json ? process.stderr : process.stdout;
-					const reg = await performRegistration(
+					const reg = await registerOrg(
 						apiUrl,
 						dirs,
 						profile,
 						{ email: opts.email, slug: opts.slug, name: opts.name },
-						(pct) => {
-							progressStream.write(`\rSolving PoW challenge: ${pct}%`);
-						},
+						gOpts.json,
 					);
-					progressStream.write("\rSolving PoW challenge: 100%\n");
-
-					// The one place the words reach a screen, and only on a terminal.
-					announcePhrase({
-						ownerDir: dirs.ownerDir,
-						phrasePath: reg.phrase_path,
-						json: gOpts.json,
-					});
 
 					// Agent creation. The client resolves the org signer from the
 					// owner dir the registration just wrote.
-					const { client } = await createClient(apiUrl, gOpts.profile);
+					const { client } = await createClient({ apiUrl, dir, profile: gOpts.profile });
 					const agent = await performAgentCreation(client, dirs, profile, {
 						name: opts.agentName,
 						humanOversight: opts.humanOversight,
 						unlisted: opts.unlisted,
 						exposure,
 						verifyIdentity:
-							opts.verifyIdentity ||
-							Boolean(opts.svid) ||
-							hasSpiffeEndpoint(),
+							opts.verifyIdentity || Boolean(opts.svid) || hasSpiffeEndpoint(),
 						svid: opts.svid,
 					});
 
@@ -160,7 +146,7 @@ export function registerOnboard(program: Command): void {
 							poll_url: agent.poll_url,
 							identity: agent.identity,
 							identity_error: agent.identityError,
-							config_dir: dirs.configDir,
+							config_dir: dir.shown,
 							owner_dir: dirs.ownerDir,
 						});
 					} else {

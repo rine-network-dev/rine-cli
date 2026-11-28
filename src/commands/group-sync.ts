@@ -63,7 +63,7 @@ export function registerGroupSync(program: Command, group: Command): void {
 				const actingId = await ctx.actingAgent();
 				try {
 					const result = await recoverGroup(
-						ctx.configDir,
+						ctx.dirs.configDir,
 						actingId,
 						target,
 						ctx.client,
@@ -71,8 +71,10 @@ export function registerGroupSync(program: Command, group: Command): void {
 						// This surface is the one that can act on the answer: a group
 						// whose tree was never founded is founded by
 						// `rine group resume-admission`, which branches to the init on an
-						// unlatched group. Every other TypeScript surface names no verb,
-						// because the nearest one it has refuses this state.
+						// unlatched group. The SDK names its own `resumeMlsAdmission`,
+						// `rine-mastra` and `rine-eve` name `rine_group_reclaim`, and
+						// `rine-mcp` and `rine-openclaw` name no verb, because the nearest
+						// one they have refuses this state.
 						CLI_UNFOUNDED_REPAIR,
 					);
 					if (ctx.gOpts.json) {

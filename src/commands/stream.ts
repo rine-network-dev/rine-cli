@@ -6,7 +6,6 @@ import {
 	formatError,
 	jitteredRefreshMargin,
 	resolveApiUrl,
-	resolveConfigDir,
 	senderKeyExplainer,
 	withPeekHeader,
 } from "@rine-network/core";
@@ -56,12 +55,15 @@ export function registerStream(program: Command): void {
 		.action(async (opts: StreamOpts, command: Command) => {
 			try {
 				const gOpts = program.opts<GlobalOpts>();
-				const configDir = resolveConfigDir();
 				const apiUrl = resolveApiUrl();
-				const { client, token: mintToken } = await createClient(
+				// Drawn once for this long-lived stream so co-located agents
+				// desynchronize their token refreshes across reconnects.
+				const { client, dir, tokenFor } = await createClient({
 					apiUrl,
-					gOpts.profile,
-				);
+					profile: gOpts.profile,
+					refreshMargin: jitteredRefreshMargin(),
+				});
+				const configDir = dir.path;
 
 				const { actingAgent } = actorLadder(namedActor(command, gOpts), client);
 				const agentId = await actingAgent();
@@ -83,10 +85,6 @@ export function registerStream(program: Command): void {
 				let backoff = 1;
 				let attempt = 0;
 				let mintFresh = false; // set by a 401: the cached token is dead
-				// Drawn once for this long-lived stream so co-located agents
-				// desynchronize their token refreshes across reconnects.
-				const refreshMargin = jitteredRefreshMargin();
-
 				// One `rine stream` invocation is one render, so the "have I explained
 				// the missing sender key yet" state lives here, in this invocation's
 				// own closure, and is dropped with it.
@@ -110,6 +108,7 @@ export function registerStream(program: Command): void {
 					explain,
 				});
 
+				const mintToken = tokenFor(agentId);
 				const stop = listenForStop();
 
 				while (!stop.stopped) {
@@ -126,7 +125,7 @@ export function registerStream(program: Command): void {
 					});
 
 					try {
-						const token = await mintToken({ refreshMargin, force: mintFresh });
+						const token = await mintToken({ force: mintFresh });
 						mintFresh = false;
 						// Peek on every connect: the server marks nothing delivered at
 						// yield, and a row is acknowledged below once it has settled.

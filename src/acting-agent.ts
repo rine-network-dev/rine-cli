@@ -5,8 +5,9 @@ import {
 	type HttpClient,
 	type ResolvedActor,
 	UUID_RE,
+	actingRoster,
 	actorFromEnv,
-	fetchAgents,
+	localActorId,
 	resolveAgent,
 } from "@rine-network/core";
 import { printError } from "./output.js";
@@ -99,16 +100,18 @@ export function actorLadder(
 	client: HttpClient,
 	headers?: Record<string, string>,
 ): ActorLadder {
-	let agentList: Promise<AgentRead[]> | undefined;
-	const agents = (): Promise<AgentRead[]> => {
-		agentList ??= fetchAgents(client);
-		return agentList;
-	};
-
 	// Rungs 1 and 3, settled here and nowhere else, so no caller can hold a
 	// different opinion about whether this invocation names an actor.
 	const fromEnv = flagged === undefined ? actorFromEnv() : undefined;
 	const named = flagged ?? fromEnv;
+
+	// A client that signs per tier lists only its dir's agent; a sibling the
+	// caller named is looked up as admin (`actingRoster`).
+	let agentList: Promise<AgentRead[]> | undefined;
+	const agents = (): Promise<AgentRead[]> => {
+		agentList ??= actingRoster(client, named);
+		return agentList;
+	};
 
 	// Deliberately not `resolveActor`: it fetches its own agent list, and the
 	// CLI already needs one here: rung 4 resolves against it, and the provenance
@@ -121,6 +124,9 @@ export function actorLadder(
 		// an agent this caller owns, so a handle is a lookup here and never a
 		// WebFinger question about somebody else's org.
 		if (named !== undefined && UUID_RE.test(named)) return named;
+		// The dir's own agent, named or not, is known without asking the server.
+		const local = localActorId(client, named);
+		if (local !== undefined) return local;
 		const list = await agents();
 		let resolved: ResolvedActor;
 		try {

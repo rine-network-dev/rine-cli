@@ -84,7 +84,7 @@ vi.mock("@rine-network/core", async (importOriginal) => {
 		...orig,
 		resolveConfigDir: vi.fn(() => "/fake/config"),
 		resolveApiUrl: vi.fn(() => "http://localhost:7001"),
-		fetchAgents: vi.fn(async () => [{ id: AGENT_ID, name: "bot" }]),
+		actingRoster: vi.fn(async () => [{ id: AGENT_ID, name: "bot" }]),
 		resolveAgent: vi.fn(async () => ({ agentId: AGENT_ID })),
 		formatError: vi.fn((e: unknown) => String(e)),
 		loadHookSecret: (...a: unknown[]) => mockLoadHookSecret(...(a as [])),
@@ -140,9 +140,10 @@ vi.mock("../src/action.js", () => ({
 			post: vi.fn(),
 		},
 		profileName: "default",
+		dir: { path: "/fake/config", shown: "/fake/config" },
 		dirs: { configDir: "/fake/config", ownerDir: "/fake/owner" },
 		auth: undefined,
-		token: vi.fn(async () => "fake-token"),
+		tokenFor: () => async () => "fake-token",
 	})),
 }));
 
@@ -267,6 +268,22 @@ describe("rine relay — fatal startup gates (edge cases)", () => {
 		expect(mockEnsureCert).not.toHaveBeenCalled();
 		expect(mockConnectTunnel).not.toHaveBeenCalled();
 		expect(mockStartTlsListener).not.toHaveBeenCalled();
+	});
+
+	it("refuses a malformed --hook name (exit 2) before touching the network", async () => {
+		const program = makeProgram({});
+		await program.parseAsync([
+			"node",
+			"rine",
+			"relay",
+			"--agent",
+			AGENT_ID,
+			"--hook",
+			"../x",
+		]);
+		expect(process.exitCode).toBe(2);
+		expect(mockEnsureCert).not.toHaveBeenCalled();
+		expect(mockConnectTunnel).not.toHaveBeenCalled();
 	});
 });
 

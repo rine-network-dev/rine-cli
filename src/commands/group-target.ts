@@ -119,8 +119,8 @@ export async function groupTarget(
 		// back to can be refused too, and THAT error arrives alive: it keeps the
 		// status guard, so a 500 is still a 500 and never an eviction.
 		throw err instanceof RineApiError
-			? await asGroupAccessError(ctx.configDir, ref, err, actingAgent)
-			: await asEvictionRefusal(ctx.configDir, ref, err, actingAgent);
+			? await asGroupAccessError(ctx.dirs.configDir, ref, err, actingAgent)
+			: await asEvictionRefusal(ctx.dirs.configDir, ref, err, actingAgent);
 	}
 }
 

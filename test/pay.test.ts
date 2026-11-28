@@ -71,12 +71,12 @@ beforeEach(() => {
 	postPath = undefined;
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
 	vi.spyOn(core, "getOrRefreshToken").mockResolvedValue("test-token");
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: PAYER, name: "payer" },
 	] as never);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: PAYER });
@@ -114,6 +114,14 @@ beforeEach(() => {
 		encryption_version: "hpke-hybrid-v2",
 		sender_signing_kid: `rine:${PAYER}`,
 	} as never);
+	// Core's own call to its sealer is out of a module mock's reach, so the body builder delegates to the spy.
+	vi.spyOn(core, "sealedX402Body").mockImplementation(async (client, configDir, parties, built) => ({
+		type: built.type,
+		content_type: built.content_type,
+		payload_schema: built.payload_schema,
+		...(await core.sealForAgent(client, configDir, parties, built.payload)),
+		...(built.metadata ? { metadata: built.metadata } : {}),
+	}));
 });
 
 afterEach(() => {
@@ -370,6 +378,20 @@ describe("rine pay — deny-by-default + auto-pay gate", () => {
 		await run("pay", MESSAGE_ID, "--auto-pay");
 		expect(process.exitCode).toBe(1);
 		expect(core.HttpClient.prototype.post).not.toHaveBeenCalled();
+	});
+
+	it("refuses an unsigned policy with no terminal when RINE_SPEND_POLICY=signed", async () => {
+		vi.stubEnv(core.SPEND_POLICY_ENV, "signed");
+		core.createWallet(CONFIG_DIR, PAYER);
+		core.savePolicy(CONFIG_DIR, PAYER, STANDARD_POLICY);
+		await run("pay", MESSAGE_ID);
+		vi.unstubAllEnvs();
+		expect(process.exitCode).toBe(1);
+		expect(errorOutput()).toContain(
+			`Payment refused (${core.PayConfirm.Untrusted})`,
+		);
+		expect(core.HttpClient.prototype.post).not.toHaveBeenCalled();
+		expect(core.readDailySpent(CONFIG_DIR, PAYER)).toBe(0n);
 	});
 
 	it("rejects a message that is not an x402 payment_required (exit 2)", async () => {

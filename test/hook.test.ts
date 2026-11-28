@@ -55,12 +55,12 @@ beforeEach(() => {
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
 
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
 	vi.spyOn(core, "getOrRefreshToken").mockResolvedValue("test-token");
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: AGENT_ID, name: "bot" },
 	] as never);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: AGENT_ID });
@@ -511,6 +511,28 @@ describe("rine hook delete", () => {
 			mode: 0o700,
 		});
 		fs.writeFileSync(secretPath("github"), "b".repeat(64), { mode: 0o600 });
+	});
+
+	it("refuses a malformed name (exit 2) before any server call", async () => {
+		const del = vi
+			.spyOn(core.HttpClient.prototype, "delete")
+			.mockResolvedValue(undefined);
+
+		const program = makeProgram({ json: true });
+		await program.parseAsync([
+			"node",
+			"rine",
+			"hook",
+			"delete",
+			"--agent",
+			AGENT_ID,
+			"--name",
+			"../github",
+			"--yes",
+		]);
+
+		expect(del).not.toHaveBeenCalled();
+		expect(process.exitCode).toBe(2);
 	});
 
 	it("calls DELETE .../funnel/hooks/{name} and purges the local secret with --yes", async () => {

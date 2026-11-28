@@ -1,12 +1,9 @@
+import { DEFAULT_PROFILE, resolveApiUrl } from "@rine-network/core";
 import type { Command } from "commander";
-import { resolveDirs, withErrorHandler } from "../action.js";
-import {
-	DEFAULT_PROFILE,
-	performRegistration,
-	resolveApiUrl,
-} from "@rine-network/core";
-import { announcePhrase } from "../phrase-display.js";
+import { withErrorHandler } from "../action.js";
+import { resolveCustodyDirs } from "../dirs.js";
 import { printJson, printSuccess } from "../output.js";
+import { registerOrg } from "./register-org.js";
 
 export function registerRegister(program: Command): void {
 	program
@@ -22,34 +19,16 @@ export function registerRegister(program: Command): void {
 				program,
 				async (gOpts, opts: { email: string; name: string; slug: string }) => {
 					const profile = gOpts.profile ?? DEFAULT_PROFILE;
-					const dirs = resolveDirs();
+					const dirs = resolveCustodyDirs();
 					const apiUrl = resolveApiUrl();
 
-					// Consent notice (stderr, non-blocking)
-					process.stderr.write(
-						"By registering, you accept the rine terms of service and privacy policy:\n" +
-							"  https://rine.network/terms.html\n" +
-							"  https://rine.network/privacy.html\n",
-					);
-
-					const progressStream = gOpts.json ? process.stderr : process.stdout;
-					const reg = await performRegistration(
+					const reg = await registerOrg(
 						apiUrl,
 						dirs,
 						profile,
 						{ email: opts.email, slug: opts.slug, name: opts.name },
-						(pct) => {
-							progressStream.write(`\rSolving PoW challenge: ${pct}%`);
-						},
+						gOpts.json,
 					);
-					progressStream.write("\rSolving PoW challenge: 100%\n");
-
-					// The one place the words reach a screen, and only on a terminal.
-					announcePhrase({
-						ownerDir: dirs.ownerDir,
-						phrasePath: reg.phrase_path,
-						json: gOpts.json,
-					});
 
 					if (gOpts.json) {
 						printJson({

@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 
-  vi.spyOn(core, "resolveConfigDir").mockReturnValue(CONFIG_DIR);
+  vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(CONFIG_DIR));
   vi.spyOn(core, "resolveApiUrl").mockReturnValue(API_URL);
   vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
   vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
@@ -335,7 +335,7 @@ describe("group invite — best-effort invite notification", () => {
     // resolveToUuid maps the --invitee flag to the invitee; resolveAgent maps
     // the sender selection to the inviter.
     vi.spyOn(core, "resolveToUuid").mockResolvedValue(INVITEE_ID);
-    vi.spyOn(core, "fetchAgents").mockResolvedValue([
+    vi.spyOn(core, "actingRoster").mockResolvedValue([
       { id: INVITER_ID, handle: "coach@org.rine.network" } as never,
     ]);
     vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: INVITER_ID });
@@ -430,7 +430,7 @@ const LEAVE_GROUP_ID = "77777777-7777-7777-7777-777777777777";
 
 describe("group leave — local group key material is retired", () => {
   function stubLeave(deleteImpl?: () => Promise<unknown>): void {
-    vi.spyOn(core, "fetchAgents").mockResolvedValue([
+    vi.spyOn(core, "actingRoster").mockResolvedValue([
       { id: AGENT_ID, handle: "bot@org.rine.network" },
     ] as never);
     vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: AGENT_ID });

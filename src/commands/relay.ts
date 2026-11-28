@@ -1,22 +1,27 @@
 /**
  * `rine relay`, the long-lived inbound webhook funnel daemon. This module
  * registers the command, builds the client (as stream.ts does, not through
- * withClient), resolves the acting agent and refuses to start without its
- * identity keys, then hands over to relay-loop.ts, which installs the SIGINT
- * handler and runs the reconnect loop. Each (re)connect runs four steps IN
- * ORDER: (1) cert provision/renew (relay-cert) → (2) control WS + mux tunnel →
- * (3) local TLS-terminating listener (relay-tier) → (4) per-request
- * verify/encrypt/post (rine-core's relay adapter). relay-hook resolves the
- * hook row, its secret and its A record; relay-reconnect classifies a dropped
- * tunnel and waits out the backoff; relay-lifecycle emits the lifecycle
- * events, which NEVER carry a body. None of these modules holds inline ACME,
- * mux framing or crypto: they call the rine-core funnel entry points.
+ * withClient), resolves the acting agent, refuses to start without its identity
+ * keys or a hook secret, then hands over to rine-core's `runRelay`, which owns
+ * the reconnect loop (cert → tunnel → listener → per-request handler). The CLI
+ * is the process edge: it turns SIGINT into an abort, prints the relay's
+ * events (lifecycle events NEVER carry a body) and maps its outcome to the exit
+ * code.
  */
 
+import { resolve4 } from "node:dns/promises";
+import * as core from "@rine-network/core";
 import {
+	type RelayEvent,
+	RelayFatalError,
 	agentKeysExist,
+	hookNamePatternError,
+	jitteredRefreshMargin,
+	missingKeysMessage,
+	parsePort,
+	relaySeams,
 	resolveApiUrl,
-	resolveConfigDir,
+	runRelay,
 } from "@rine-network/core";
 import type { Command } from "commander";
 import { createClient } from "../action.js";
@@ -24,8 +29,37 @@ import { actorLadder } from "../acting-agent.js";
 import { actorOption, namedActor } from "../actor.js";
 import { printError } from "../output.js";
 import type { GlobalOpts } from "../types.js";
-import type { RelayOpts } from "./relay-hook.js";
-import { runRelayLoop } from "./relay-loop.js";
+import { refuseHookName } from "./hook-name.js";
+import { type RelayOpts, relayRefusal, resolveSecret } from "./relay-hook.js";
+
+/** Where the relay's events go: JSON lines on stdout under `--json`, the pause notice and `--verbose` errors on stderr. */
+function eventPrinter(
+	json: boolean | undefined,
+	verbose: boolean | undefined,
+): (event: RelayEvent) => void {
+	return (event) => {
+		switch (event.type) {
+			case "lifecycle":
+				if (json)
+					console.log(JSON.stringify({ event: "lifecycle", data: event.data }));
+				else if (event.data.state === "tunnel_paused")
+					process.stderr.write(`${event.data.message}\n`);
+				return;
+			case "request":
+				if (json) console.log(JSON.stringify(event.event));
+				return;
+			case "reconnect_error":
+				if (verbose)
+					process.stderr.write(
+						`Reconnecting (attempt ${event.attempt}, error): ${
+							event.error instanceof Error
+								? (event.error.stack ?? event.error.message)
+								: String(event.error)
+						}\n`,
+					);
+		}
+	};
+}
 
 export function registerRelay(program: Command): void {
 	program
@@ -42,30 +76,53 @@ export function registerRelay(program: Command): void {
 		.option("--verbose", "Verbose reconnect logging")
 		.action(async (opts: RelayOpts, command: Command) => {
 			try {
+				if (refuseHookName(opts.hook, hookNamePatternError(opts.hook))) return;
 				const gOpts = program.opts<GlobalOpts>();
-				const configDir = resolveConfigDir();
 				const apiUrl = resolveApiUrl();
-				const { client, token } = await createClient(apiUrl, gOpts.profile);
+				// Drawn once for this long-lived relay so co-located agents desynchronize
+				// their token refreshes across reconnects.
+				const { client, dir, tokenFor } = await createClient({
+					apiUrl,
+					profile: gOpts.profile,
+					refreshMargin: jitteredRefreshMargin(),
+				});
 
 				const { actingAgent } = actorLadder(namedActor(command, gOpts), client);
 				const agentId = await actingAgent();
 
-				if (!agentKeysExist(configDir, agentId)) {
-					printError(
-						`Agent identity keys not found under ${configDir}/keys/${agentId}/ — register first.`,
-					);
+				if (!agentKeysExist(dir.path, agentId)) {
+					printError(missingKeysMessage(dir.shown, agentId));
 					process.exitCode = 2;
 					return;
 				}
 
-				await runRelayLoop({
-					opts,
-					gOpts,
-					configDir,
-					agentId,
-					client,
-					token,
-				});
+				const port = parsePort(opts.port, "--port");
+				const secret = resolveSecret(opts, dir, agentId);
+
+				// One SIGINT listener for the whole relay: it aborts the loop, which
+				// closes whichever tunnel is open.
+				const controller = new AbortController();
+				process.on("SIGINT", () => controller.abort());
+				try {
+					const { reason } = await runRelay({
+						configDir: dir.path,
+						agentId,
+						client,
+						hookName: opts.hook,
+						port,
+						secret,
+						staging: opts.staging,
+						signal: controller.signal,
+						onEvent: eventPrinter(gOpts.json, opts.verbose),
+						mintToken: tokenFor(agentId),
+						seams: relaySeams(core, resolve4),
+					});
+					process.exitCode = reason === "stopped" ? 0 : 1;
+				} catch (err) {
+					if (!(err instanceof RelayFatalError)) throw err;
+					printError(relayRefusal(err, opts, dir, agentId));
+					process.exitCode = 2;
+				}
 			} catch (err) {
 				printError(err instanceof Error ? err.message : String(err));
 				process.exitCode = 1;

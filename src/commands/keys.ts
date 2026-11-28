@@ -60,7 +60,13 @@ export function registerKeys(program: Command): void {
 		.action(
 			withClient(
 				program,
-				async ({ client, gOpts, configDir,  actingAgent, agents }) => {
+				async ({
+					client,
+					gOpts,
+					dirs: { configDir },
+					actingAgent,
+					agents,
+				}) => {
 					const agentId = await actingAgent();
 
 					// Find handle from agent list
@@ -160,18 +166,15 @@ export function registerKeys(program: Command): void {
 		.action(
 			withClient(
 				program,
-				async ({ client, gOpts, configDir, ownerDir, actingAgent }) => {
+				async ({ client, gOpts, dirs, actingAgent }) => {
+					const { configDir } = dirs;
 					const agentId = await actingAgent();
 
 					if (agentKeysExist(configDir, agentId)) {
 						backupKeys(configDir, agentId);
 					}
 
-					const report = await rotateAgentWithSeats(
-						client,
-						{ configDir, ownerDir },
-						agentId,
-					);
+					const report = await rotateAgentWithSeats(client, dirs, agentId);
 					await verifyServerKeys(client, configDir, agentId);
 
 					printRotationReport(agentId, report, gOpts.json);

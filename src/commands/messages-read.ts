@@ -8,9 +8,10 @@ import {
 	A2A_CLEARTEXT_NOTICE,
 	a2aCleartextPlaintext,
 	type MessageRead,
-	MLS_EVICTED_BY_COMMIT,
 	THREAD_UNAVAILABLE,
 	agentKeysExist,
+	catchUpFields,
+	catchUpNote,
 	ingestSenderKeyDistribution,
 	isA2aCleartext,
 	isDecryptableVersion,
@@ -63,7 +64,7 @@ export function addReadCommand(parent: Command, program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, actingAgent },
+					{ client, gOpts, dirs: { configDir }, actingAgent },
 					messageId: string,
 					opts: ReadOpts,
 				) => {
@@ -116,6 +117,12 @@ export function addReadCommand(parent: Command, program: Command): void {
 						// `--json` caller is told the same thing as a field instead, on the
 						// envelope at the end — never both, and never neither.
 						if (refusal !== null && !gOpts.json) printError(refusal.message);
+						// What this read did to a closed group's local MLS state, said once
+						// whatever the read came to: an eviction is what a reader cannot
+						// afford to learn later, and a recovered read that still failed
+						// applied commits too. Same sentences as `rine thread`, from core.
+						const note = gOpts.json ? null : catchUpNote(opened.catchUp);
+						if (note) printError(note);
 
 						if (decResult) {
 							if (
@@ -141,23 +148,12 @@ export function addReadCommand(parent: Command, program: Command): void {
 									signature_verified: decResult.verified,
 									verification_status: decResult.verificationStatus,
 									sender_kid: decResult.senderKid,
-									// What reading this row did to a closed group's local MLS
-									// state — the commits it applied and where they left it.
-									// Present whenever this read ran a sync, `processed: 0`
-									// included; absent means no sync ran, which is not the
-									// claim that this agent is current.
-									...(decResult.catchUp
-										? { catch_up: decResult.catchUp }
-										: {}),
+									// `catch_up` (the commits applied and where they left this
+									// agent; present whenever a sync ran, `processed: 0` included)
+									// and the sentence, the pair `rine thread --json` carries.
+									...catchUpFields(opened.catchUp),
 								});
 							} else {
-								// An eviction applied by THIS read is the one thing a reader
-								// cannot afford to learn later: the row opens normally, and it
-								// is the next send that is refused. Said in the recovery
-								// verbs' own words, from their own constant.
-								if (decResult.catchUp?.evicted) {
-									printError(MLS_EVICTED_BY_COMMIT);
-								}
 								printTable([
 									openedRow(
 										data,
@@ -184,6 +180,7 @@ export function addReadCommand(parent: Command, program: Command): void {
 						// human rendering below stopped printing.
 						printJson({
 							...jsonRow(data),
+							...catchUpFields(opened?.catchUp),
 							...(refusal !== null
 								? {
 										decrypt_error: refusal.message,

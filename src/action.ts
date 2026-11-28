@@ -1,34 +1,38 @@
-import type { Command } from "commander";
 import {
 	type AgentRead,
+	type AuthDirs,
+	type ConfigDir,
 	type CustodyDirs,
 	DEFAULT_PROFILE,
 	type HttpClient,
 	type ResolvedAuth,
-	type TokenFn,
-	HttpClient as HttpClientClass,
+	Tier,
 	formatError,
-	getOrRefreshToken,
 	inBackground,
-	ownIdentityFor,
 	resolveApiUrl,
 	resolveAuth,
 	resolveConfigDir,
-	resolveOwnerDir,
 	startupEscrowSweep,
 } from "@rine-network/core";
+import type { Command } from "commander";
+import type { ClientOptions, CreatedClient } from "./client-types.js";
 import { actorLadder } from "./acting-agent.js";
 import { commandOf, namedActor } from "./actor.js";
+import { authDirsOf, custodyOf } from "./dirs.js";
 import { printError } from "./output.js";
+import { buildTierClient } from "./tier-client.js";
 import type { GlobalOpts } from "./types.js";
 
 export type ActionContext = {
 	client: HttpClient;
 	gOpts: GlobalOpts;
 	profileName: string;
-	configDir: string;
-	/** The owner dir: where `root.key` lives, never the runtime config dir. */
-	ownerDir: string;
+	/** The resolved config dir: its files are read through `dirs.configDir`, it is shown through `dir.shown`. */
+	dir: ConfigDir;
+	/** What the command signs from: the runtime dir alone under `RINE_AGENT_ONLY`, else with the owner dir. */
+	dirs: AuthDirs;
+	/** The dirs of an org-level command: the owner dir holds `root.key`. Throws under `RINE_AGENT_ONLY`. */
+	custody: () => CustodyDirs;
 	/** Undefined before onboarding. */
 	auth: ResolvedAuth | undefined;
 	apiUrl: string;
@@ -71,52 +75,30 @@ type ActionFn = (ctx: ActionContext, ...args: any[]) => Promise<void>;
 // biome-ignore lint/suspicious/noExplicitAny: commander passes heterogeneous positional args
 type WrappedFn = (...args: any[]) => Promise<void>;
 
-/** A client plus the identity it acts as and a way to mint its bearer token. */
-export type CreatedClient = {
-	client: HttpClientClass;
-	profileName: string;
-	dirs: CustodyDirs;
-	/** Undefined before onboarding: this dir holds no identity to act as. */
-	auth: ResolvedAuth | undefined;
-	/** The bearer token for this identity (`RINE_TOKEN` wins), refreshed on demand. */
-	token: (opts?: { force?: boolean; refreshMargin?: number }) => Promise<string>;
-};
-
-/** The runtime config dir and the owner dir, as the environment resolves them. */
-export function resolveDirs(): CustodyDirs {
-	return { configDir: resolveConfigDir(), ownerDir: resolveOwnerDir() };
-}
-
 // The MCP twin is `createServerContext` in `rine-mcp/src/context.ts`. The two
 // differ on purpose: a CLI invocation resolves its identity once and is gone,
 // while the MCP server is long-lived and re-resolves it after onboarding.
-async function createClient(
-	apiUrl: string,
-	profileFlag?: string,
-	defaultHeaders?: Record<string, string>,
-): Promise<CreatedClient> {
-	const dirs = resolveDirs();
-	const profileName = profileFlag ?? DEFAULT_PROFILE;
-	const auth = resolveAuth(dirs, profileFlag);
-	const envToken = process.env.RINE_TOKEN;
-	const token: CreatedClient["token"] = (opts = {}) =>
-		getOrRefreshToken(auth?.cacheDir ?? dirs.configDir, apiUrl, auth?.signer, {
-			force: opts.force ?? false,
-			envToken,
-			refreshMargin: opts.refreshMargin,
-		});
-	const tokenFn: TokenFn = (force = false) => token({ force });
-	const client = new HttpClientClass({
-		tokenFn,
-		apiUrl,
-		canRefresh: !envToken,
-		defaultHeaders,
-		ownIdentity: ownIdentityFor(dirs.configDir, auth),
+async function createClient(opts: ClientOptions): Promise<CreatedClient> {
+	const dir = opts.dir ?? resolveConfigDir();
+	const dirs = authDirsOf(dir);
+	const { client, tier, identity } = buildTierClient({
+		dirs,
+		apiUrl: opts.apiUrl,
+		profile: opts.profile,
+		defaultHeaders: opts.defaultHeaders,
+		refreshMargin: opts.refreshMargin,
 	});
-	inBackground(() => startupEscrowSweep(client, dirs.configDir, auth?.agentId));
-	return { client, profileName, dirs, auth, token };
+	const tokenFor: CreatedClient["tokenFor"] =
+		(actor) =>
+		({ force = false } = {}) =>
+			tier.tokenFn(force, { tier: Tier.Agent, actor });
+	inBackground(() =>
+		startupEscrowSweep(client, dirs.configDir, identity?.agentId),
+	);
+	return { client, profileName: opts.profile ?? DEFAULT_PROFILE, dir, dirs, tokenFor };
 }
 
+export type { ClientOptions, CreatedClient };
 export { createClient };
 
 export function withClient(
@@ -140,11 +122,11 @@ export function withClient(
 			const flagged = namedActor(commandOf(args), gOpts);
 			const apiUrl = resolveApiUrl();
 			const defaultHeaders: Record<string, string> = {};
-			const { client, profileName, dirs, auth } = await createClient(
+			const { client, profileName, dir, dirs } = await createClient({
 				apiUrl,
-				gOpts.profile,
+				profile: gOpts.profile,
 				defaultHeaders,
-			);
+			});
 
 			const { named, agents, actingAgent } = actorLadder(
 				flagged,
@@ -163,15 +145,22 @@ export function withClient(
 			// would otherwise POST with the header still unset and be refused by
 			// the server. One opinion, held in one place (`acting-agent.ts`).
 			if (named !== undefined) await actingAgent();
+			let admin: ResolvedAuth | undefined;
 
 			await fn(
 				{
 					client,
 					gOpts,
 					profileName,
-					configDir: dirs.configDir,
-					ownerDir: dirs.ownerDir,
-					auth,
+					dir,
+					dirs,
+					custody: () => custodyOf(dirs),
+					// The admin principal, resolved on first read: a command that
+					// never reads it never loads the org root.
+					get auth(): ResolvedAuth | undefined {
+						admin ??= resolveAuth(dirs, gOpts.profile);
+						return admin;
+					},
 					apiUrl,
 					extraHeaders: defaultHeaders,
 					agents,

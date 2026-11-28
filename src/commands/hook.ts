@@ -14,11 +14,13 @@ import {
 	FUNNEL_TIERS,
 	type FunnelTier,
 	type HookCreated,
-	type HookListResponse,
 	RineApiError,
 	createHook,
+	deleteHook,
 	deleteHookSecret,
 	hookNameError,
+	hookNamePatternError,
+	listHooks,
 } from "@rine-network/core";
 import { type Command, Option } from "commander";
 import { withClient } from "../action.js";
@@ -30,6 +32,7 @@ import {
 	printTable,
 } from "../output.js";
 import { promptConfirm } from "../prompt.js";
+import { refuseHookName } from "./hook-name.js";
 
 const SIGNATURE_HEADER = "X-Hub-Signature-256";
 const CONTENT_TYPE = "application/json";
@@ -82,15 +85,10 @@ export function registerHook(program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, actingAgent },
+					{ client, gOpts, dirs: { configDir }, actingAgent },
 					opts: { agent?: string; name: string; tier?: string },
 				) => {
-					const nameError = hookNameError(opts.name);
-					if (nameError) {
-						printError(`Invalid hook name '${opts.name}': ${nameError}.`);
-						process.exitCode = 2;
-						return;
-					}
+					if (refuseHookName(opts.name, hookNameError(opts.name))) return;
 					let tier: FunnelTier | undefined;
 					try {
 						tier = resolveTier(opts.tier);
@@ -118,29 +116,23 @@ export function registerHook(program: Command): void {
 		.description("List your agent's funnel hooks")
 		.addOption(actorOption())
 		.action(
-			withClient(
-				program,
-				async ({ client, gOpts, actingAgent }) => {
-					const agentId = await actingAgent();
-					const data = (await client.get(
-						`/agents/${agentId}/funnel/hooks`,
-						{},
-					)) as HookListResponse;
-					if (gOpts.json) {
-						printJson(data);
-					} else {
-						printTable(
-							data.items.map((h) => ({
-								Name: h.hook_name,
-								Hostname: h.hostname,
-								Tier: h.termination.replace("_", "-"),
-								Active: h.active,
-								Created: h.created_at,
-							})),
-						);
-					}
-				},
-			),
+			withClient(program, async ({ client, gOpts, actingAgent }) => {
+				const agentId = await actingAgent();
+				const data = await listHooks(client, agentId);
+				if (gOpts.json) {
+					printJson(data);
+				} else {
+					printTable(
+						data.items.map((h) => ({
+							Name: h.hook_name,
+							Hostname: h.hostname,
+							Tier: h.termination.replace("_", "-"),
+							Active: h.active,
+							Created: h.created_at,
+						})),
+					);
+				}
+			}),
 		);
 
 	hook
@@ -153,9 +145,11 @@ export function registerHook(program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, actingAgent },
+					{ client, gOpts, dirs: { configDir }, actingAgent },
 					opts: { agent?: string; name: string; yes?: boolean },
 				) => {
+					// The server's pattern only: a legacy 2-character hook stays deletable.
+					if (refuseHookName(opts.name, hookNamePatternError(opts.name))) return;
 					const agentId = await actingAgent();
 					if (!opts.yes && !gOpts.json) {
 						const confirmed = await promptConfirm(
@@ -164,7 +158,7 @@ export function registerHook(program: Command): void {
 						if (!confirmed) return;
 					}
 					try {
-						await client.delete(`/agents/${agentId}/funnel/hooks/${opts.name}`);
+						await deleteHook(client, configDir, agentId, opts.name);
 					} catch (err) {
 						// An unknown hook is success-idempotent ONLY under
 						// --yes — purge any stale local secret and report it absent. Without
@@ -177,7 +171,6 @@ export function registerHook(program: Command): void {
 						}
 						throw err;
 					}
-					deleteHookSecret(configDir, agentId, opts.name);
 					printMutationOk("Funnel hook deleted", gOpts.json);
 				},
 			),

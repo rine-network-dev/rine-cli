@@ -56,7 +56,7 @@ async function coverageFor(
 ): Promise<SenderKeyCoverage | null> {
 	try {
 		return senderKeyCoverage(
-			ctx.configDir,
+			ctx.dirs.configDir,
 			await ctx.actingAgent(),
 			groupId,
 			memberIds,
@@ -94,7 +94,7 @@ export function registerGroupMembership(
 				} catch (err) {
 					// A cross-org evicted agent is refused this read outright, so the
 					// eviction has to be answered on the refusal or not at all.
-					throw await asGroupAccessError(ctx.configDir, groupId, err, () => ctx.actingAgent());
+					throw await asGroupAccessError(ctx.dirs.configDir, groupId, err, () => ctx.actingAgent());
 				}
 				// On an open group, being a member is not the same as being able to
 				// read: a partial sender-key distribution leaves a member holding no
@@ -192,7 +192,7 @@ export function registerGroupMembership(
 					// Read before the wipe: it is the fallback for the sentence printed
 					// below when the group itself could not be read.
 					const heldMlsState =
-						loadMlsState(ctx.configDir, agentId, groupId) !== null;
+						loadMlsState(ctx.dirs.configDir, agentId, groupId) !== null;
 					// Server first: a refused leave must never leave a member still in
 					// the group with no keys to read it. The acting agent is named
 					// explicitly because the server tells a leave from a kick by that
@@ -201,13 +201,13 @@ export function registerGroupMembership(
 					// since MLS gives no member a way to commit their own removal.
 					await deleteGroupMember(
 						ctx.client,
-						ctx.configDir,
+						ctx.dirs.configDir,
 						groupId,
 						agentId,
 						undefined,
 						{ [ACTING_AGENT_HEADER]: agentId },
 					);
-					const wipe = retireLocalGroupState(ctx.configDir, agentId, groupId);
+					const wipe = retireLocalGroupState(ctx.dirs.configDir, agentId, groupId);
 					printMutationOk("Left group", ctx.gOpts.json);
 					if (!ctx.gOpts.json) {
 						// A wipe that did not happen is reported before the sentence that
@@ -257,7 +257,7 @@ export function registerGroupMembership(
 					// works on every group that does not need one.
 					const removal = await deleteGroupMember(
 						ctx.client,
-						ctx.configDir,
+						ctx.dirs.configDir,
 						groupId,
 						resolved,
 						() => ctx.actingAgent(),

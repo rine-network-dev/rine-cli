@@ -165,7 +165,7 @@ export async function withEvictionPointerIfHeld(
 	if (!(err instanceof Error)) return err;
 	if (!err.message.startsWith(GROUP_NOT_FOUND_LEAD)) return err;
 	try {
-		if (!holdsAnyMlsState(ctx.configDir, await ctx.actingAgent())) return err;
+		if (!holdsAnyMlsState(ctx.dirs.configDir, await ctx.actingAgent())) return err;
 	} catch {
 		return err;
 	}

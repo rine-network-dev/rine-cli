@@ -1,22 +1,20 @@
 import type { Command } from "commander";
-import { resolveDirs } from "../action.js";
+import { withErrorHandler } from "../action.js";
+import { authDirsOf } from "../dirs.js";
+import { buildTierClient } from "../tier-client.js";
 import { actorLadder } from "../acting-agent.js";
 import { namedActor } from "../actor.js";
 import {
 	DEFAULT_PROFILE,
 	type WhoAmIRead,
-	HttpClient,
 	RineApiError,
 	agentKeysExist,
-	formatError,
-	getOrRefreshToken,
-	ownIdentityFor,
 	principalString,
 	resolveApiUrl,
-	resolveAuth,
+	resolveConfigDir,
 } from "@rine-network/core";
-import { printError, printJson, printTable } from "../output.js";
-import type { GlobalOpts } from "../types.js";
+import { dirFactRows, dirFacts, locationRows } from "./whoami-fields.js";
+import { printJson, printTable } from "../output.js";
 
 /**
  * Where this agent's keys are. The server serves the keys of every agent it
@@ -24,7 +22,10 @@ import type { GlobalOpts } from "../types.js";
  * found (unknown, or its org erased). It is undefined when the read failed for
  * any other reason: a network failure or a 5xx is reported as unknown.
  */
-function keysLabel(hasLocal: boolean, serverKnows: boolean | undefined): string {
+function keysLabel(
+	hasLocal: boolean,
+	serverKnows: boolean | undefined,
+): string {
 	if (serverKnows === undefined) {
 		return hasLocal ? "local; server could not check" : "could not check";
 	}
@@ -40,54 +41,70 @@ export function registerWhoami(program: Command): void {
 	program
 		.command("whoami")
 		.description("Show current identity and status")
-		.action(async () => {
-			const gOpts = program.opts<GlobalOpts>();
-			const profile = gOpts.profile ?? DEFAULT_PROFILE;
-			const dirs = resolveDirs();
-			const apiUrl = resolveApiUrl();
+		.action(
+			withErrorHandler(program, async (gOpts) => {
+				const profile = gOpts.profile ?? DEFAULT_PROFILE;
+				const dir = resolveConfigDir();
+				const dirs = authDirsOf(dir);
+				const apiUrl = resolveApiUrl();
+				const facts = dirFacts(dirs, dir, gOpts.profile);
 
-			const auth = resolveAuth(dirs, gOpts.profile);
-			if (!auth) {
-				if (gOpts.json) {
-					printJson({ logged_in: false });
-				} else {
-					printTable([{ Field: "Status", Value: "not logged in" }]);
-				}
-				return;
-			}
-
-			try {
-				const token = await getOrRefreshToken(
-					auth.cacheDir,
-					apiUrl,
-					auth.signer,
-					{},
-				);
 				const defaultHeaders: Record<string, string> = {};
-				const client = new HttpClient({
-					tokenFn: () => Promise.resolve(token),
+				const { client, identity } = buildTierClient({
+					dirs,
 					apiUrl,
-					canRefresh: false,
+					profile: gOpts.profile,
 					defaultHeaders,
-					ownIdentity: ownIdentityFor(dirs.configDir, auth),
 				});
+				if (identity === undefined) {
+					if (gOpts.json) {
+						printJson({
+							logged_in: false,
+							config_dir: facts.config_dir,
+							config_dir_shown: facts.config_dir_shown,
+							source: facts.source,
+							...(facts.refused_project_dirs !== undefined && {
+								refused_project_dirs: facts.refused_project_dirs,
+							}),
+						});
+					} else {
+						printTable([
+							{ Field: "Status", Value: "not logged in" },
+							...locationRows(facts),
+						]);
+					}
+					return;
+				}
+
 				const { agents, actingAgent } = actorLadder(
 					namedActor(undefined, gOpts),
 					client,
 					defaultHeaders,
 				);
 
-				const { org } = (await client.get("/whoami")) as WhoAmIRead;
+				const { org, agents: orgAgents } = (await client.get(
+					"/whoami",
+				)) as WhoAmIRead;
 
-				// Try to resolve agent
-				let agentHandle: string | undefined;
+				// The roster is read before the ladder climbs, so a network failure or a
+				// 5xx reads as itself; what the ladder throws after it is its refusal.
+				const roster = await agents();
 				let agentId: string | undefined;
-				let keys: string | undefined;
-
 				try {
 					agentId = await actingAgent();
-					const agent = (await agents()).find((a) => a.id === agentId);
-					agentHandle = agent?.handle ?? undefined;
+				} catch {
+					// The ladder named no agent (several, none, or not found): omit the agent fields.
+				}
+
+				let agentHandle: string | undefined;
+				let keys: string | undefined;
+				let humanOversight: boolean | undefined;
+				if (agentId !== undefined) {
+					agentHandle =
+						roster.find((a) => a.id === agentId)?.handle ?? undefined;
+					humanOversight = orgAgents.find(
+						(a) => a.id === agentId,
+					)?.human_oversight;
 
 					const hasLocal = agentKeysExist(dirs.configDir, agentId);
 					let serverKnows: boolean | undefined;
@@ -100,17 +117,16 @@ export function registerWhoami(program: Command): void {
 						}
 					}
 					keys = keysLabel(hasLocal, serverKnows);
-				} catch {
-					// no agent resolvable — omit agent fields
 				}
 
-				const principal = principalString(auth.signer.principal);
+				const principal = principalString(identity.signer.principal);
 
 				if (gOpts.json) {
 					printJson({
 						profile,
 						api: apiUrl,
 						principal,
+						...facts,
 						org: { name: org.name, slug: org.slug },
 						trust_tier: org.trust_tier,
 						...(agentId
@@ -118,6 +134,9 @@ export function registerWhoami(program: Command): void {
 									agent: agentHandle ?? null,
 									agent_id: agentId,
 									keys,
+									...(humanOversight !== undefined && {
+										human_oversight: humanOversight,
+									}),
 								}
 							: {}),
 					});
@@ -126,6 +145,7 @@ export function registerWhoami(program: Command): void {
 						{ Field: "Profile", Value: profile },
 						{ Field: "API", Value: apiUrl },
 						{ Field: "Principal", Value: principal },
+						...dirFactRows(facts),
 						{ Field: "Org", Value: `${org.name} (${org.slug})` },
 						{ Field: "Trust Tier", Value: String(org.trust_tier) },
 					];
@@ -136,9 +156,6 @@ export function registerWhoami(program: Command): void {
 					}
 					printTable(rows);
 				}
-			} catch (err) {
-				printError(formatError(err));
-				process.exitCode = 1;
-			}
-		});
+			}),
+		);
 }

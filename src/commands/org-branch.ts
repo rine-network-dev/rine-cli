@@ -48,9 +48,9 @@ export function registerOrgBranch(org: Command, program: Command): void {
 		.action(
 			withClient(
 				program,
-				async ({ client, gOpts, ownerDir }, name: string, opts: CreateOpts) => {
+				async ({ client, gOpts, custody }, name: string, opts: CreateOpts) => {
 					assertBranchName(name);
-					const org = loadOrgFromOwner(ownerDir);
+					const org = loadOrgFromOwner(custody().ownerDir);
 					if (org === undefined) {
 						printError(NO_ROOT);
 						process.exitCode = 2;

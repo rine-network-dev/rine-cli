@@ -89,13 +89,13 @@ beforeEach(() => {
 		printed.push(a.join(" "));
 	});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine-send-refused");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine-send-refused"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
 	vi.spyOn(core, "getOrRefreshToken").mockResolvedValue("test-token");
 	vi.spyOn(core, "normalizeHandle").mockImplementation((h) => h);
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: SENDER, handle: "me@acme.rine.network" },
 	] as never);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: SENDER });

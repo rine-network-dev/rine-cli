@@ -27,7 +27,7 @@ export function registerAgentCreate(agent: Command, program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, ownerDir },
+					{ client, gOpts, custody },
 					opts: {
 						name?: string;
 						humanOversight?: boolean;
@@ -47,7 +47,9 @@ export function registerAgentCreate(agent: Command, program: Command): void {
 					}
 
 					const profile = gOpts.profile ?? DEFAULT_PROFILE;
-					const data = await performAgentCreation(client, { configDir, ownerDir }, profile, {
+					const dirs = custody();
+					const { configDir } = dirs;
+					const data = await performAgentCreation(client, dirs, profile, {
 						name,
 						humanOversight: opts.humanOversight,
 						unlisted: opts.unlisted,

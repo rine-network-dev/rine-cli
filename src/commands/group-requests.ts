@@ -75,7 +75,7 @@ function printReclamation(reclamation?: MlsReclamationResult): void {
  * An unrecognised status renders as itself and gets no sentence — a guess about
  * a token this build predates would be worse than the token.
  */
-function voteOutcomeSentence(status: string): string {
+export function voteOutcomeSentence(status: string): string {
 	switch (status) {
 		case "approved":
 			return "the request carried and that agent is now a member";
@@ -202,7 +202,7 @@ export function registerGroupRequests(program: Command, group: Command): void {
 						// it twice seats nobody the second time.
 						const result = groupIsMls(target)
 							? await resumeMlsGroupAdmission(
-									ctx.configDir,
+									ctx.dirs.configDir,
 									actingId,
 									groupId,
 									ctx.client,
@@ -210,7 +210,7 @@ export function registerGroupRequests(program: Command, group: Command): void {
 									{ reclaim: opts.reclaim },
 								)
 							: await initMlsGroup(
-									ctx.configDir,
+									ctx.dirs.configDir,
 									actingId,
 									groupId,
 									ctx.client,
@@ -319,7 +319,7 @@ async function seatApplicant(
 		const actingId = await ctx.actingAgent();
 		return await admitToMls(
 			ctx.client,
-			ctx.configDir,
+			ctx.dirs.configDir,
 			actingId,
 			groupId,
 			target.mls_group_id,

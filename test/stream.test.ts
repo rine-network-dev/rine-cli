@@ -10,7 +10,7 @@ vi.mock("@rine-network/core", async (importOriginal) => ({
 	...((await importOriginal()) as Record<string, unknown>),
 	resolveConfigDir: vi.fn(() => "/fake/config"),
 	resolveApiUrl: vi.fn(() => "http://localhost:7001"),
-	fetchAgents: vi.fn(async () => [{ id: "agent-1", name: "bot" }]),
+	actingRoster: vi.fn(async () => [{ id: "agent-1", name: "bot" }]),
 	resolveAgent: vi.fn(async () => ({ agentId: "agent-1" })),
 	jitteredRefreshMargin: vi.fn(() => 60),
 	jitteredDelayMs: vi.fn(
@@ -37,11 +37,12 @@ const { markDelivered } = vi.hoisted(() => ({ markDelivered: vi.fn() }));
 
 vi.mock("../src/action.js", () => ({
 	createClient: vi.fn(async () => ({
-		client: { get: vi.fn(), post: vi.fn(), markDelivered },
+		client: { get: vi.fn(), post: vi.fn(), markDelivered, localAgent: () => undefined },
 		profileName: "default",
+		dir: { path: "/fake/config", shown: "/fake/config" },
 		dirs: { configDir: "/fake/config", ownerDir: "/fake/owner" },
 		auth: undefined,
-		token: vi.fn(async () => "fake-token"),
+		tokenFor: () => async () => "fake-token",
 	})),
 }));
 
@@ -799,6 +800,41 @@ describe("rine stream", () => {
 			group_id: "group-1",
 			encryption_version: "sender-key-v1",
 			encrypted_payload: `AQID${n}`,
+		});
+
+		const NO_ESCROW = { drained: 0, published: 0 };
+
+		it("test_stream_when_an_event_caught_the_agent_up_then_the_note_is_printed", async () => {
+			mockDecryptGroup.mockResolvedValue({
+				...decrypted(JSON.stringify({ text: "hi" })),
+				catchUp: { processed: 2, epoch: 5, evicted: false, escrow: NO_ESCROW },
+			} as never);
+
+			const { notices } = await previewsOf([noKeyEvent(1)]);
+
+			expect(notices).toContain(
+				"Caught up on 2 missed group commit(s); this view is now at epoch 5.",
+			);
+		});
+
+		it("test_stream_when_the_retry_after_recovery_threw_then_the_eviction_is_still_said", async () => {
+			mockDecryptGroup.mockRejectedValue(
+				Object.assign(new Error("still unreadable"), {
+					catchUp: { processed: 1, epoch: 6, evicted: true, escrow: NO_ESCROW },
+				}),
+			);
+
+			const { notices } = await previewsOf([noKeyEvent(1)]);
+
+			expect(notices.join("\n")).toContain("removed from the group");
+		});
+
+		it("test_stream_when_no_sync_ran_then_no_catch_up_note_is_printed", async () => {
+			mockDecryptGroup.mockResolvedValue(decrypted(JSON.stringify({ text: "hi" })));
+
+			const { notices } = await previewsOf([noKeyEvent(1)]);
+
+			expect(notices.join("\n")).not.toContain("Caught up");
 		});
 
 		const CLEARTEXT_EVENT = {

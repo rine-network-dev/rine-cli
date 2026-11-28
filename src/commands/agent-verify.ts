@@ -41,7 +41,7 @@ export function registerAgentVerify(program: Command, agent: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, configDir, apiUrl, actingAgent, agents },
+					{ client, gOpts, dirs: { configDir }, apiUrl, actingAgent, agents },
 					peer: string,
 					opts: { agent?: string; yes?: boolean },
 				) => {

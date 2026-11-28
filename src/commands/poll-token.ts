@@ -14,7 +14,7 @@ export function registerPollToken(program: Command): void {
 			withClient(
 				program,
 				async (
-					{ client, gOpts, profileName, configDir, actingAgent },
+					{ client, gOpts, profileName, dirs: { configDir }, actingAgent },
 					opts: { agent?: string; revoke?: boolean },
 				) => {
 					const agentId = await actingAgent();

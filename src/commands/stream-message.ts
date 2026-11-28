@@ -13,6 +13,7 @@ import {
 	type HttpClient,
 	type SenderKeyExplainer,
 	ackFailureNotice,
+	catchUpNote,
 	createAckBatcher,
 	markDeliveredAs,
 	raceDeadline,
@@ -95,6 +96,10 @@ async function settleAndPrint(env: StreamEnv, dataStr: string): Promise<void> {
 		);
 		const row = opened.data;
 		if (row.id && isSettledMessage(opened)) env.acks.add(row.id);
+		// The sentence `rine read` prints, on stderr in both modes: `--json`
+		// stdout stays the raw event, which has no place to carry it.
+		const catchUp = catchUpNote(opened.catchUp);
+		if (catchUp) printError(catchUp);
 		if (env.json) return;
 		const rendered = renderOpened(opened, env.explain);
 		if (rendered.notice !== null) printError(rendered.notice);

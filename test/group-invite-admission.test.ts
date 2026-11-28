@@ -42,7 +42,7 @@ beforeEach(() => {
 		printed.push(String(line));
 	});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
@@ -50,7 +50,7 @@ beforeEach(() => {
 	vi.spyOn(core.HttpClient.prototype, "post").mockResolvedValue(VOUCHER);
 	vi.spyOn(core.HttpClient.prototype, "get").mockResolvedValue(GROUP);
 	vi.spyOn(core, "resolveToUuid").mockResolvedValue(INVITEE_ID);
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([
+	vi.spyOn(core, "actingRoster").mockResolvedValue([
 		{ id: INVITER_ID, handle: "coach@org.rine.network" } as never,
 	]);
 	vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: INVITER_ID });

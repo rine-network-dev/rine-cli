@@ -34,7 +34,7 @@ function setStdoutTty(value: boolean): void {
 beforeEach(() => {
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine"));
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
@@ -74,62 +74,6 @@ describe("org summary commands read /whoami", () => {
 		await makeProgram({}).parseAsync(["node", "rine", "org", "get"]);
 
 		expect(gets).toEqual(["/whoami"]);
-	});
-});
-
-describe("rine whoami", () => {
-	it("reads the org through /whoami for an agent-only runtime dir", async () => {
-		const AGENT_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
-		vi.spyOn(core, "resolveAuth").mockReturnValue({
-			cacheDir: "/tmp/test-rine",
-			agentId: AGENT_ID,
-			signer: {
-				principal: { kind: core.PrincipalKind.Agent, agentId: AGENT_ID },
-			},
-		} as never);
-		const printJson = vi.spyOn(outputModule, "printJson").mockImplementation(() => {});
-
-		await makeProgram({ json: true }).parseAsync(["node", "rine", "whoami"]);
-
-		expect(gets).not.toContain("/org");
-		expect(gets[0]).toBe("/whoami");
-		expect(printJson).toHaveBeenCalledWith(
-			expect.objectContaining({ org: { name: "Acme", slug: "acme" } }),
-		);
-	});
-
-	// The server answers the keys read with 404 only when it does not know the
-	// agent (unknown, erased org); any other failure leaves the question open,
-	// and the label says so.
-	it.each([
-		[new core.RineApiError(404, "Agent not found"), "server: agent not found"],
-		[new core.RineApiError(503, "unavailable"), "could not check"],
-		[new TypeError("fetch failed"), "could not check"],
-	])("labels the server keys from the keys read failing with %s", async (failure, label) => {
-		const AGENT_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
-		vi.spyOn(core, "resolveAuth").mockReturnValue({
-			cacheDir: "/tmp/test-rine",
-			agentId: AGENT_ID,
-			signer: {
-				principal: { kind: core.PrincipalKind.Agent, agentId: AGENT_ID },
-			},
-		} as never);
-		vi.spyOn(core, "fetchAgents").mockResolvedValue([
-			{ id: AGENT_ID, handle: "bot@acme" },
-		] as never);
-		vi.spyOn(core, "agentKeysExist").mockReturnValue(false);
-		vi.spyOn(core.HttpClient.prototype, "get").mockImplementation((path: string) =>
-			path === "/whoami"
-				? Promise.resolve({ org: ORG, principal: {}, agents: [] })
-				: Promise.reject(failure),
-		);
-		const printJson = vi.spyOn(outputModule, "printJson").mockImplementation(() => {});
-
-		await makeProgram({ json: true }).parseAsync(["node", "rine", "whoami"]);
-
-		expect(printJson).toHaveBeenCalledWith(
-			expect.objectContaining({ agent_id: AGENT_ID, keys: label }),
-		);
 	});
 });
 

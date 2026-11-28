@@ -24,7 +24,7 @@ function makeProgram(opts: Record<string, unknown> = {}): Command {
 
 describe("withClient", () => {
 	beforeEach(() => {
-		vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine"));
 		vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 		vi.spyOn(core, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 		vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
@@ -42,7 +42,8 @@ describe("withClient", () => {
 		expect(ctx.client).toBeDefined();
 		expect(ctx.gOpts).toEqual({ profile: "test" });
 		expect(ctx.profileName).toBe("test");
-		expect(ctx.configDir).toBe("/tmp/test-rine");
+		expect(ctx.dir.path).toBe("/tmp/test-rine");
+		expect(ctx.dirs.configDir).toBe("/tmp/test-rine");
 		expect(ctx.apiUrl).toBe("https://test.rine.network");
 	});
 
@@ -127,13 +128,13 @@ describe("createClient — start-up escrow sweep", () => {
 		vi.resetModules();
 		const freshCore = await import("@rine-network/core");
 		const sweep = vi.spyOn(freshCore, "startupEscrowSweep").mockResolvedValue(undefined as never);
-		vi.spyOn(freshCore, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+		vi.spyOn(freshCore, "resolveConfigDir").mockReturnValue(freshCore.configDirAt("/tmp/test-rine"));
 		vi.spyOn(freshCore, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 		vi.spyOn(freshCore, "resolveAuth").mockReturnValue(undefined);
 		const fresh = await import("../src/action.js");
 
-		await fresh.createClient("https://test.rine.network");
-		await fresh.createClient("https://test.rine.network");
+		await fresh.createClient({ apiUrl: "https://test.rine.network" });
+		await fresh.createClient({ apiUrl: "https://test.rine.network" });
 		await new Promise((r) => setImmediate(r));
 
 		expect(sweep).toHaveBeenCalledTimes(2);
@@ -144,12 +145,12 @@ describe("createClient — start-up escrow sweep", () => {
 		vi.resetModules();
 		const freshCore = await import("@rine-network/core");
 		vi.spyOn(freshCore, "startupEscrowSweep").mockRejectedValue(new Error("server down"));
-		vi.spyOn(freshCore, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+		vi.spyOn(freshCore, "resolveConfigDir").mockReturnValue(freshCore.configDirAt("/tmp/test-rine"));
 		vi.spyOn(freshCore, "resolveOwnerDir").mockReturnValue("/tmp/test-rine-owner");
 		vi.spyOn(freshCore, "resolveAuth").mockReturnValue(undefined);
 		const fresh = await import("../src/action.js");
 
-		await expect(fresh.createClient("https://test.rine.network")).resolves.toBeDefined();
+		await expect(fresh.createClient({ apiUrl: "https://test.rine.network" })).resolves.toBeDefined();
 		await new Promise((r) => setImmediate(r));
 		expect(process.exitCode).toBeUndefined();
 	});

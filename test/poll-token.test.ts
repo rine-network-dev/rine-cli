@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as core from "@rine-network/core";
+import { seedAgentKeys } from "@rine-network/core/testing";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerPollToken } from "../src/commands/poll-token.js";
@@ -33,9 +34,10 @@ const run = (...args: string[]) =>
 
 beforeEach(() => {
 	configDir = fs.mkdtempSync(join(tmpdir(), "rine-cli-poll-"));
+	seedAgentKeys(configDir, AGENT_ID);
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue(configDir);
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(configDir));
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue(join(configDir, "owner"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);

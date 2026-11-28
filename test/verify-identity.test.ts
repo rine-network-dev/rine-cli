@@ -40,15 +40,15 @@ function makeProgram(globalOpts: Record<string, unknown> = {}): {
 	client: { post: ReturnType<typeof vi.fn> };
 } {
 	const client = { post: vi.fn() };
-	vi.spyOn(core, "resolveConfigDir").mockReturnValue("/tmp/test-rine");
+	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt("/tmp/test-rine"));
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
-	vi.spyOn(core, "fetchAgents").mockResolvedValue([AGENT]);
+	vi.spyOn(core, "actingRoster").mockResolvedValue([AGENT]);
 	vi.spyOn(actionModule, "createClient").mockResolvedValue({
 		client: client as unknown as core.HttpClient,
 		profileName: "default",
+		dir: core.configDirAt("/tmp/test-rine-config"),
 		dirs: { configDir: "/tmp/test-rine-config", ownerDir: "/tmp/test-rine-owner" },
-		auth: undefined,
-		token: vi.fn(async () => "test-token"),
+		tokenFor: () => async () => "test-token",
 	});
 
 	const program = new Command();
@@ -75,7 +75,7 @@ describe("verify-identity command", () => {
 			"the.jwt.svid",
 		]);
 
-		expect(core.fetchAgents).toHaveBeenCalled();
+		expect(core.actingRoster).toHaveBeenCalled();
 		expect(spy).toHaveBeenCalledWith(expect.anything(), "agent-uuid", {
 			svid: "the.jwt.svid",
 		});

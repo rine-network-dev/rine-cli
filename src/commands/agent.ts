@@ -1,9 +1,12 @@
 import type { Command } from "commander";
 import { withClient } from "../action.js";
 import {
+	AGENT_ONLY_LIST_NOTICE,
 	type AgentRead,
 	type ListResponse,
 	RineApiError,
+	agentOnlyFromEnv,
+	orgRosterClient,
 } from "@rine-network/core";
 import { toAgentRow } from "../agent-format.js";
 import { registerAgentCreate } from "./agent-create.js";
@@ -32,10 +35,12 @@ export function registerAgent(program: Command): void {
 					const params = opts.includeRevoked
 						? { include_revoked: true }
 						: undefined;
-					const data = (await client.get(
+					const agentOnly = agentOnlyFromEnv();
+					const data = (await orgRosterClient(client, agentOnly).get(
 						"/agents",
 						params,
 					)) as ListResponse<AgentRead>;
+					if (agentOnly) process.stderr.write(`${AGENT_ONLY_LIST_NOTICE}\n`);
 					if (gOpts.json) {
 						printJson(data);
 					} else {

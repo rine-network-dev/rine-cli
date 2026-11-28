@@ -39,11 +39,11 @@ export function useKeysFixture(): void {
 		vi.spyOn(actionModule, "createClient").mockResolvedValue({
 			client: mockClient as unknown as core.HttpClient,
 			profileName: "default",
+			dir: core.configDirAt("/tmp/test-rine-config"),
 			dirs: { configDir: "/tmp/test-rine-config", ownerDir: "/tmp/test-rine-owner" },
-			auth: undefined,
-			token: vi.fn(async () => "test-token"),
+			tokenFor: () => async () => "test-token",
 		});
-		vi.spyOn(core, "fetchAgents").mockResolvedValue([
+		vi.spyOn(core, "actingRoster").mockResolvedValue([
 			{ id: AGENT_ID, handle: "bot@org.rine.network" } as never,
 		]);
 		vi.spyOn(core, "resolveAgent").mockResolvedValue({ agentId: AGENT_ID });
