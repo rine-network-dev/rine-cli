@@ -16,7 +16,6 @@ import {
 	stoppedLines,
 	summaryLine,
 } from "./org-rules-words.js";
-import { warnInAgentRuntime } from "./runtime-warning.js";
 
 const STOPPABLE: PolicyRule[] = [
 	PolicyRule.WebhookHosts,
@@ -102,7 +101,6 @@ export function registerOrgRules(org: Command, program: Command): void {
 		.action(
 			withClient(program, async ({ client, gOpts }, name: string) => {
 				const rule = ruleArg(name, STOPPABLE);
-				warnInAgentRuntime();
 				const result = await stopExisting(client, rule);
 				if (gOpts.json) return printJson(result);
 				for (const line of stoppedLines(result)) printText(line);

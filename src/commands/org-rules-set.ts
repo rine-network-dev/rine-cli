@@ -19,7 +19,6 @@ import { printJson, printText } from "../output.js";
 import { resolveAgent } from "./agent-suspend.js";
 import { collect } from "./group-args.js";
 import { EXPOSURE_INVALID, existingLine, groupsSetLine } from "./org-rules-words.js";
-import { warnInAgentRuntime } from "./runtime-warning.js";
 
 export interface SetOpts {
 	default?: string;
@@ -142,7 +141,7 @@ export function registerRulesSet(rules: Command, program: Command): void {
 	rules
 		.command("set <rule> <mode>")
 		.description(
-			"Set a rule's mode (off|report|enforce; new_agents, directory_listing, webhook_hosts, funnel and acting_as take no report)",
+			"Set a rule's mode: external_inbound, external_outbound and external_groups take off|report|enforce; new_agents, directory_listing, webhook_hosts, funnel and acting_as take off|enforce",
 		)
 		.option("--default <deny|allow>", "Message rules: what no entry decides")
 		.option("--host <pattern>", "webhook_hosts: an allowed host (repeatable)", collect, [])
@@ -152,12 +151,12 @@ export function registerRulesSet(rules: Command, program: Command): void {
 		.option("--max-card <on|off>", "directory_listing ceiling: profile card")
 		.option("--max-a2a <on|off>", "directory_listing ceiling: A2A discovery")
 		.option("--max-did <on|off>", "directory_listing ceiling: DID document")
+		.option("--yes", "Accepted and ignored: set never prompts")
 		.action(
 			withClient(program, async (ctx, ruleName: string, modeName: string, opts: SetOpts) => {
 				const rule = pick("rule", Object.values(PolicyRule), ruleName);
 				const mode = pick(`${rule} mode`, RULE_MODES[rule], modeName);
 				onlyWhereApplicable(rule, opts);
-				warnInAgentRuntime();
 				const current = await getPolicy(ctx.client);
 				const policy = await patchRules(
 					ctx.client,

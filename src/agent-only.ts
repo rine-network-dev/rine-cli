@@ -8,7 +8,7 @@ import {
 import type { Command } from "commander";
 
 /** The space-joined command path (`"group create"`): the key the operation catalog uses. */
-function commandPath(command: Command): string {
+export function commandPath(command: Command): string {
 	const names: string[] = [];
 	for (let node: Command | null = command; node?.parent; node = node.parent) {
 		names.unshift(node.name());

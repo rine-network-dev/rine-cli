@@ -16,7 +16,7 @@ import {
 } from "./stream-connection.js";
 import { STREAM_HIDE_CONTROL_HELP } from "./hide-control.js";
 import { loadStreamCursor, saveStreamCursor } from "./stream-cursor.js";
-import { emitLifecycle } from "./stream-lifecycle.js";
+import { STREAM_JSON_HELP, emitLifecycle } from "./stream-lifecycle.js";
 import {
 	closeStreamEnv,
 	createStreamEnv,
@@ -40,6 +40,7 @@ export function registerStream(program: Command): void {
 	program
 		.command("stream")
 		.description("Stream incoming messages via SSE")
+		.addHelpText("after", STREAM_JSON_HELP)
 		.addOption(actorOption(
 			"which agent is acting, and whose messages stream (name, handle, or agent ID)",
 		))

@@ -135,7 +135,9 @@ async function revoke(ctx: ActionContext, ref: string): Promise<void> {
 export function registerOrgDelegate(org: Command, program: Command): void {
 	const delegate = org
 		.command("delegate")
-		.description("Delegated keys that may suspend, freeze or read events");
+		.description(
+			"Delegated keys limited to the scopes you give: read events or metadata, write allow and block entries or rules, suspend, freeze, resume",
+		);
 
 	delegate
 		.command("create")

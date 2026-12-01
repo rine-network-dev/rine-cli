@@ -13,6 +13,7 @@ import {
 } from "@rine-network/core/testing";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { orgKeyWarning, warnBeforeOrgKey } from "../src/commands/runtime-warning.js";
 import { FORCE_HINT, UNSIGNED_NOTE } from "../src/commands/wallet-policy-set.js";
 import { registerWallet } from "../src/commands/wallet.js";
 
@@ -52,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	vi.unstubAllEnvs();
 	process.exitCode = undefined;
 	fx.cleanup();
 });
@@ -62,6 +64,7 @@ async function setPolicy(...extra: string[]): Promise<void> {
 	program.option("--profile <profile>", "Profile name");
 	program.option("--as <handle>", "Act as agent");
 	vi.spyOn(program, "opts").mockReturnValue({ json: true });
+	warnBeforeOrgKey(program);
 	registerWallet(program);
 	await program.parseAsync([
 		"node",
@@ -88,6 +91,20 @@ function stored(): core.PaymentPolicy | null {
 }
 
 describe("rine wallet policy set", () => {
+	it("test_wallet_policy_set_when_in_a_runtime_then_warns_and_still_runs", async () => {
+		vi.stubEnv("CLAUDECODE", "1");
+		await setPolicy();
+		expect(stderr[0]).toBe(orgKeyWarning("Claude Code", "wallet policy set"));
+		expect(stored()).toMatchObject({ perTxCap: "5.00" });
+	});
+
+	it("test_org_key_warning_when_json_then_stdout_is_pure_json", async () => {
+		vi.stubEnv("CLAUDECODE", "1");
+		await setPolicy();
+		expect(stderr).toContain(orgKeyWarning("Claude Code", "wallet policy set"));
+		expect(JSON.parse(stdout.join("\n"))).toEqual({ ok: true, signed: true });
+	});
+
 	it("signs the policy when the org root of the agent's org is here", async () => {
 		await setPolicy("--no-auto-pay", "--allow-repay");
 		expect(JSON.parse(stdout.join("\n"))).toEqual({ ok: true, signed: true });

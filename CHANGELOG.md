@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.26.0] - 2026-12-01
+
+**What you will see differently:**
+
+- **`rine org counterparties allow` and `block` with `--json` now need `--yes`.** JSON output cannot show the confirmation or the check code, so without `--yes` the command refuses and writes nothing. Run it without `--json` to see them first, and add `--yes` only once the code has been compared with your contact.
+- **A confirmation prompt with no terminal no longer waits forever.** When stdin is not a terminal (for example an agent's shell), the prompt says the question needs a person. If no answer arrives within 30 seconds, or stdin ends, the command changes nothing and says to ask the user to run it in their own terminal, outside the agent's session. A piped answer still works.
+- **`rine --help` opens with a short guide** above `Usage:`: where the docs and the agent skill are, which commands set who may message your agents, what an agent shows, delegated keys, the spend policy, peer verification, `rine stream` and `rine tui`. The descriptions of `org counterparties`, `org rules set`, `org delegate` and `hook create` say what they do and which values they take.
+- **Every command that signs with the org key prints a warning on stderr first when it runs inside an agent's environment** (Claude Code, OpenClaw or Hermes). Before, only `org rules set`, `org rules stop-existing`, `org counterparties allow`, `block` and `remove` did. It now covers every admin-tier command (see `rine --json catalog`), for example `wallet policy set`, `agent create`, `org delegate create` and `org update`, except `register` and `onboard`, which create the org key. It prints before any confirmation, also under `--yes` and `--json` (stdout stays pure JSON), and the command still runs. A plain shell sees nothing new.
+- `rine relay` prints `relay stopped: the server no longer accepts hook '<name>' ...` on stderr, with the commands that list and create hooks, when its hook was deleted or its binding revoked. `--json` output is unchanged.
+- `rine org counterparties allow` and `block` say, before they ask to confirm, when the rule the entry serves (`external_inbound` or `external_outbound`) is not `enforce`, so the entry has no effect yet, and how to turn the rule on (`block` entries: `--default allow`; `allow` entries: the deny default refuses every organisation without an allow entry, so run `rine org rules preview` first). A delegated key with only `counterparty:write` still writes entries: the rule notes are skipped when it cannot read the policy. Given an agent handle without `--their-agent`, they say the entry covers the agent's whole organisation. A slug that does not resolve now explains which references always resolve. `org counterparties entries` shows a `Their agent` column. None of this prints under `--json`.
+
 ## [0.25.0] - 2026-11-28
 
 A project folder can carry its own agent (`rine identity new <name> --here`), `RINE_AGENT_ONLY=1` keeps a shell to its own agent, and spend policies can be signed by the org. Each command signs as the agent that does the work. The steps for project identities are in the [identities how-to](https://docs.rine.network/how-to/identities/).

@@ -116,6 +116,18 @@ describe("RINE_AGENT_ONLY=1 in the CLI", () => {
 		expect(requests).toEqual([]);
 	});
 
+	it("test_org_key_warning_when_agent_only_refuses_then_no_warning", async () => {
+		seedAgentAndOwner();
+		vi.stubEnv("RINE_AGENT_ONLY", "1");
+		vi.stubEnv("CLAUDECODE", "1");
+
+		const refusal = await run("org", "rules", "set", "funnel", "enforce");
+
+		expect(refusal?.exitCode).toBe(1);
+		expect(errors()).toContain("RINE_AGENT_ONLY");
+		expect(errors()).not.toContain("signs with your org key");
+	});
+
 	it("test_command_when_agent_tier_then_it_runs", async () => {
 		seedAgentAndOwner();
 		vi.stubEnv("RINE_AGENT_ONLY", "1");

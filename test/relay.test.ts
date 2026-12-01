@@ -603,6 +603,45 @@ describe("rine relay — lifecycle events", () => {
 		expect(process.exitCode).not.toBe(0);
 	});
 
+	it("test_relay_when_binding_revoked_then_stderr_says_why_it_stopped", async () => {
+		mockConnectTunnel.mockImplementation(async () => {
+			throw Object.assign(new Error("binding rejected"), { revoked: true });
+		});
+		const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+		const out = captureStdout();
+		const program = makeProgram({});
+		await program.parseAsync(["node", "rine", "relay", "--agent", AGENT_ID]);
+
+		const written = stderr.mock.calls.map((c) => String(c[0])).join("");
+		expect(written).toContain(
+			"relay stopped: the server no longer accepts hook 'default' (it was deleted, or its binding was revoked). `rine hook list` shows this agent's hooks; `rine hook create --name default` makes a new one.\n",
+		);
+		expect(out.lines.join("")).not.toContain("relay stopped");
+		expect(process.exitCode).toBe(1);
+	});
+
+	it("test_relay_when_binding_revoked_under_json_then_no_stop_line_and_stdout_stays_events", async () => {
+		mockConnectTunnel.mockImplementation(async () => {
+			throw Object.assign(new Error("binding rejected"), { revoked: true });
+		});
+		const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+		const out = captureStdout();
+		const program = makeProgram({ json: true });
+		await program.parseAsync([
+			"node",
+			"rine",
+			"relay",
+			"--agent",
+			AGENT_ID,
+			"--json",
+		]);
+
+		expect(stderr.mock.calls.map((c) => String(c[0])).join("")).not.toContain(
+			"relay stopped",
+		);
+		for (const l of out.lines) expect(() => JSON.parse(l)).not.toThrow();
+	});
+
 	it("a broker 4403 close then a refused re-bind ends the relay as tunnel_revoked with exit 1 (agent revoked)", async () => {
 		let calls = 0;
 		mockConnectTunnel.mockImplementation(async () => {

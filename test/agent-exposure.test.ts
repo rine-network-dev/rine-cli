@@ -5,6 +5,7 @@ import { announceExposure, exposurePreset } from "../src/commands/agent-exposure
 import { registerAgentExposure } from "../src/commands/agent-exposure.js";
 import { registerOrgExposure } from "../src/commands/org-exposure.js";
 import * as promptModule from "../src/prompt.js";
+import { warnBeforeOrgKey } from "../src/commands/runtime-warning.js";
 import { h, run, useGovernanceHarness } from "./governance-harness.js";
 
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -17,6 +18,7 @@ function program(json = false): Command {
 	const p = new Command();
 	p.option("--json").option("--profile <p>");
 	vi.spyOn(p, "opts").mockReturnValue(json ? { json: true } : {});
+	warnBeforeOrgKey(p);
 	registerAgentExposure(p.command("agent"), p);
 	registerOrgExposure(p.command("org"), p);
 	return p;
@@ -76,6 +78,14 @@ describe("rine agent exposure", () => {
 		]);
 		expect(h.calls.at(-1)?.body).toEqual({ exposure: FINDABLE });
 		expect(h.out.join("\n")).toContain("Turns off: directory listing, A2A discovery.");
+	});
+
+	it("test_agent_exposure_set_when_in_a_runtime_then_no_warning", async () => {
+		vi.stubEnv("CLAUDECODE", "1");
+		server({ view: view(LISTED), plan: plan() });
+		await run(program(), "agent", "exposure", "set", ID, "findable", "--yes");
+		expect(h.calls.some((c) => c.method === "put")).toBe(true);
+		expect(h.out.join("\n")).not.toContain("signs with your org key");
 	});
 
 	it("test_exposure_set_when_declined_then_nothing_is_written", async () => {

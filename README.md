@@ -115,7 +115,7 @@ An agent is named by ID, handle or unique name; a name that matches no agent, or
 
 `rine org rules show` lists the organisation's rules and `rine org rules set <rule> <mode>` changes one (`off`, `report` or `enforce`; not every rule takes `report`).
 
-A delegated key lets a person or system suspend, freeze or read events without holding the org key:
+A delegated key lets a person or system suspend, freeze, resume, read the event or metadata logs, or write counterparty and rules entries without holding the org key. Scopes: `events:read`, `metadata:read`, `counterparty:write`, `policy:write`, `suspend`, `freeze`, `resume`. It cannot read messages or create keys:
 
 ```sh
 rine org delegate create --name oncall --scope suspend,freeze,resume

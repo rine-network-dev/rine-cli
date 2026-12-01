@@ -3,7 +3,7 @@ import * as core from "@rine-network/core";
 import { describe, expect, it, vi } from "vitest";
 import {
 	RUNTIME_MARKERS,
-	RUNTIME_WARNING,
+	orgKeyWarning,
 	runtimeOf,
 } from "../src/commands/runtime-warning.js";
 import { promptConfirm } from "../src/prompt.js";
@@ -216,14 +216,14 @@ describe("the agent-runtime warning", () => {
 		vi.stubEnv("CLAUDECODE", "1");
 		h.reply = () => views.policy(1, "off");
 		await run(program(), "org", "rules", "set", "funnel", "enforce");
-		expect(h.out[0]).toBe(RUNTIME_WARNING);
+		expect(h.out[0]).toBe(orgKeyWarning("Claude Code", "org rules set"));
 		expect(patches()).toHaveLength(1);
 	});
 
 	it("test_rules_set_when_in_a_plain_shell_then_no_warning", async () => {
 		h.reply = () => views.policy(1, "off");
 		await run(program(), "org", "rules", "set", "funnel", "enforce");
-		expect(text()).not.toContain(RUNTIME_WARNING);
+		expect(text()).not.toContain("signs with your org key");
 	});
 });
 
@@ -285,9 +285,120 @@ describe("org counterparties allow, block, remove, entries", () => {
 
 	it("test_allow_when_json_then_only_the_entries_are_printed", async () => {
 		h.reply = serve;
-		await run(program(true), "org", "counterparties", "allow", B, "--outbound", "--reason", "x");
+		await run(program(true), "org", "counterparties", "allow", B, "--outbound", "--yes", "--reason", "x");
 		expect(h.out).toHaveLength(1);
 		expect(JSON.parse(h.out[0] as string)).toHaveLength(1);
+	});
+
+	it("test_allow_when_json_without_yes_then_refuses_and_writes_nothing", async () => {
+		h.reply = serve;
+		await run(program(true), "org", "counterparties", "allow", B, "--outbound", "--reason", "x");
+		expect(text()).toContain("--json needs --yes");
+		expect(h.calls.some((c) => c.method === "put")).toBe(false);
+		expect(process.exitCode).toBe(1);
+	});
+
+	it("test_allow_when_rule_is_off_then_says_the_entry_has_no_effect_until_enforce", async () => {
+		h.reply = serve;
+		await run(program(), "org", "counterparties", "allow", "acme", "--inbound", "--yes", "--reason", "x");
+		expect(text()).toContain(
+			"external_inbound is off, so this entry has no effect until the rule is enforce. Enforce with the default deny refuses every organisation without an allow entry, so run rine org rules preview external_inbound first, then rine org rules set external_inbound enforce (--default allow|deny).",
+		);
+		expect(text()).not.toContain("external_outbound is");
+	});
+
+	it("test_block_when_rule_is_off_then_hint_names_default_allow", async () => {
+		h.reply = serve;
+		await run(program(), "org", "counterparties", "block", "acme", "--inbound", "--yes", "--reason", "x");
+		expect(text()).toContain("rine org rules set external_inbound enforce --default allow.");
+	});
+
+	it("test_allow_when_policy_read_is_refused_then_entry_is_written_without_notes", async () => {
+		h.reply = (m, p) => {
+			if (p === "/org/policy") throw new core.RineApiError(403, "Delegated key scope");
+			return serve(m, p);
+		};
+		await run(program(), "org", "counterparties", "allow", "acme", "--yes", "--reason", "x");
+		expect(h.calls.filter((c) => c.method === "put")).toHaveLength(2);
+		expect(text()).not.toContain("has no effect");
+	});
+
+	it("test_allow_when_policy_read_fails_for_another_reason_then_error_surfaces", async () => {
+		h.reply = (m, p) => {
+			if (p === "/org/policy") throw new core.RineApiError(503, "Service unavailable");
+			return serve(m, p);
+		};
+		await run(program(), "org", "counterparties", "allow", "acme", "--yes", "--reason", "x");
+		expect(h.calls.filter((c) => c.method === "put")).toHaveLength(0);
+	});
+
+	it("test_allow_when_both_directions_then_one_note_per_rule_that_is_not_enforced", async () => {
+		h.reply = serve;
+		await run(program(), "org", "counterparties", "allow", "acme", "--yes", "--reason", "x");
+		expect(text()).toContain("external_outbound is off, so");
+		expect(text()).toContain("external_inbound is off, so");
+	});
+
+	it("test_allow_when_rule_is_enforce_then_no_effect_note", async () => {
+		h.reply = (m, p) =>
+			p === "/org/policy"
+				? views.policy(1, "off", { external_inbound: { mode: "enforce", default: "deny" } })
+				: serve(m, p);
+		await run(program(), "org", "counterparties", "allow", "acme", "--inbound", "--yes", "--reason", "x");
+		expect(text()).not.toContain("has no effect");
+	});
+
+	it("test_allow_when_json_and_rule_is_off_then_no_note_is_printed", async () => {
+		h.reply = serve;
+		await run(program(true), "org", "counterparties", "allow", "acme", "--inbound", "--yes", "--reason", "x");
+		expect(h.out).toHaveLength(1);
+	});
+
+	it("test_allow_when_ref_is_an_agent_handle_then_says_it_covers_the_whole_organisation", async () => {
+		h.reply = serve;
+		await run(program(), "org", "counterparties", "allow", "sam@sam-440c.rine.network", "--inbound", "--yes", "--reason", "x");
+		const line =
+			"sam@sam-440c.rine.network is an agent handle: this entry covers its whole organisation. Add --their-agent sam@sam-440c.rine.network to cover only that agent.";
+		expect(h.out).toContain(line);
+		h.out.length = 0;
+		await run(program(), "org", "counterparties", "allow", "@acme", "--inbound", "--yes", "--reason", "x");
+		expect(text()).not.toContain("is an agent handle");
+	});
+
+	it("test_allow_when_handle_comes_with_their_agent_then_no_whole_organisation_line", async () => {
+		h.reply = (m, p) => (p === "/org/counterparties/lookup" ? lookup : serve(m, p));
+		vi.spyOn(core, "resolveHandleViaWebFinger").mockResolvedValue(A);
+		await run(
+			program(), "org", "counterparties", "allow", "sam@sam-440c.rine.network",
+			"--their-agent", "sam@sam-440c.rine.network", "--inbound", "--yes", "--reason", "x",
+		);
+		expect(text()).not.toContain("is an agent handle");
+	});
+
+	it("test_allow_when_counterparty_not_found_then_explains_which_refs_always_resolve", async () => {
+		h.reply = (m, p) => {
+			if (p === "/org/counterparties/lookup")
+				throw new core.RineApiError(404, "Counterparty not found");
+			return serve(m, p);
+		};
+		await run(program(), "org", "counterparties", "allow", "newco", "--yes", "--reason", "x");
+		expect(text()).toContain(
+			"Counterparty not found. A slug resolves only for an organisation your agents have already exchanged messages with, and a new one can take a minute to appear; an agent handle or the organisation id resolves for any live organisation.",
+		);
+		expect(h.calls.some((c) => c.method === "put")).toBe(false);
+		expect(process.exitCode).toBe(1);
+	});
+
+	it("test_entries_when_listed_then_the_table_has_a_their_agent_column", async () => {
+		h.reply = () => ({
+			entries: [entry("outbound"), { ...entry("inbound"), counterparty_agent_id: A }],
+			next_cursor: null,
+		});
+		await run(program(), "org", "counterparties", "entries");
+		const [header, , ...rows] = h.out.join("\n").split("\n").slice(1);
+		expect(header).toMatch(/\| Org\s+\| Their agent\s+\| Scope/);
+		expect(rows[0]).toMatch(/\| any\s+\|/);
+		expect(rows[1]).toContain(`| ${A}`);
 	});
 
 	it("test_allow_when_two_directions_named_then_refuses_before_any_request", async () => {

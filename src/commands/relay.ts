@@ -32,10 +32,11 @@ import type { GlobalOpts } from "../types.js";
 import { refuseHookName } from "./hook-name.js";
 import { type RelayOpts, relayRefusal, resolveSecret } from "./relay-hook.js";
 
-/** Where the relay's events go: JSON lines on stdout under `--json`, the pause notice and `--verbose` errors on stderr. */
+/** Where the relay's events go: JSON lines on stdout under `--json`, the pause and stop notices and `--verbose` errors on stderr. */
 function eventPrinter(
 	json: boolean | undefined,
 	verbose: boolean | undefined,
+	hookName: string,
 ): (event: RelayEvent) => void {
 	return (event) => {
 		switch (event.type) {
@@ -44,6 +45,10 @@ function eventPrinter(
 					console.log(JSON.stringify({ event: "lifecycle", data: event.data }));
 				else if (event.data.state === "tunnel_paused")
 					process.stderr.write(`${event.data.message}\n`);
+				else if (event.data.state === "tunnel_revoked")
+					process.stderr.write(
+						`relay stopped: the server no longer accepts hook '${hookName}' (it was deleted, or its binding was revoked). \`rine hook list\` shows this agent's hooks; \`rine hook create --name ${hookName}\` makes a new one.\n`,
+					);
 				return;
 			case "request":
 				if (json) console.log(JSON.stringify(event.event));
@@ -113,7 +118,7 @@ export function registerRelay(program: Command): void {
 						secret,
 						staging: opts.staging,
 						signal: controller.signal,
-						onEvent: eventPrinter(gOpts.json, opts.verbose),
+						onEvent: eventPrinter(gOpts.json, opts.verbose, opts.hook),
 						mintToken: tokenFor(agentId),
 						seams: relaySeams(core, resolve4),
 					});

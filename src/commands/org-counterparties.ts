@@ -34,7 +34,7 @@ export function registerOrgCounterparties(
 	const counterparties = org
 		.command("counterparties")
 		.description(
-			"Organisations your agents exchanged messages with, counted from message envelopes, never from content",
+			"Allow or block other organisations and their agents in the message rules, and list who your agents talk to",
 		)
 		.action(
 			withClient(program, async (ctx) => {

@@ -68,7 +68,7 @@ export function registerHook(program: Command): void {
 	hook
 		.command("create")
 		.description(
-			"Allocate a funnel hook and print its GitHub setup (secret shown once)",
+			"Allocate a funnel hook: a public HTTPS URL whose webhook calls reach this agent through rine relay (prints the URL, the secret once and GitHub setup steps)",
 		)
 		.addOption(actorOption())
 		.option("--name <name>", "Hook name (default: default)", "default")

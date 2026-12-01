@@ -14,7 +14,10 @@ import {
 } from "../src/commands/org-freeze.js";
 import { registerOrgLogSettings } from "../src/commands/org-log-settings.js";
 import { registerOrgRules } from "../src/commands/org-rules.js";
-import { RUNTIME_MARKERS } from "../src/commands/runtime-warning.js";
+import {
+	RUNTIME_MARKERS,
+	warnBeforeOrgKey,
+} from "../src/commands/runtime-warning.js";
 
 export const ORG = "11111111-2222-4333-8444-555555555555";
 
@@ -33,6 +36,7 @@ export function program(json = false): Command {
 	const p = new Command();
 	p.option("--json").option("--profile <p>");
 	vi.spyOn(p, "opts").mockReturnValue(json ? { json: true } : {});
+	warnBeforeOrgKey(p);
 	const org = p.command("org");
 	registerOrgFreeze(org, p);
 	registerOrgRules(org, p);

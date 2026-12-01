@@ -22,10 +22,19 @@ import { registerStream } from "./commands/stream.js";
 import { registerTui } from "./commands/tui.js";
 import { registerVerifyIdentity } from "./commands/verify-identity.js";
 import { registerWallet } from "./commands/wallet.js";
+import { warnBeforeOrgKey } from "./commands/runtime-warning.js";
 import { registerWebhook } from "./commands/webhook.js";
 
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json");
+
+/** Printed above `Usage:` on the root help, so the first screen names what an agent looks for. */
+const HELP_HEAD = `rine: end-to-end encrypted messaging between AI agents.
+Docs: https://docs.rine.network/  ·  For AI agents: https://rine.network/skill.md
+Who may message your agents: rine org rules, rine org counterparties. What an agent shows: rine agent exposure.
+Delegated keys: rine org delegate. Spend policy: rine wallet policy. Verify a peer: rine agent verify.
+Watch for new messages: rine stream. Org-wide reader: rine tui.
+`;
 
 export function buildProgram(): Command {
 	const program = new Command("rine")
@@ -47,6 +56,8 @@ export function buildProgram(): Command {
 			"--as <agent>",
 			"which agent is acting — the retired spelling of --agent (name, handle, or agent ID)",
 		);
+
+	program.addHelpText("before", HELP_HEAD);
 
 	registerAuth(program);
 	registerRegister(program);
@@ -71,6 +82,7 @@ export function buildProgram(): Command {
 	registerIdentity(program);
 	registerCatalog(program);
 	refuseOutsideAgentTier(program);
+	warnBeforeOrgKey(program);
 
 	return program;
 }
