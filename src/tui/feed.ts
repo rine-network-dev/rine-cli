@@ -1,7 +1,7 @@
 /**
  * `rine tui --feed`: the poller's events as NDJSON lines for the Claude Code plugin. A row carries
- * its display fields (scrubbed and clipped by the view-model) and never `message.text`, so a
- * consumer cannot draw an unscrubbed string. stdout is the feed alone; stderr gets an error's name
+ * its display fields (scrubbed and clipped by the view-model) and never `message.text` or the
+ * reader's file listing (the body names the files), so a consumer cannot draw an unscrubbed string. stdout is the feed alone; stderr gets an error's name
  * and code at most.
  */
 import { type ReadMessage, gapToJson, messageToJson } from "@rine-network/core";
@@ -52,7 +52,7 @@ function rowData(
 ): Record<string, unknown> {
 	const view = rowView(message, handles);
 	const labels = rowLabels(message.row, ownSlug);
-	const { text: _withheld, ...wire } = messageToJson(message);
+	const { text: _withheld, attachments: _files, attachments_malformed: _refused, ...wire } = messageToJson(message);
 	return {
 		seq,
 		message: wire,

@@ -5,6 +5,7 @@ import {
 	type WhoAmIRead,
 	compareVerificationWordsForAgent,
 	hasSpiffeEndpoint,
+	opsNameNote,
 	performAgentCreation,
 	resolveApiUrl,
 	resolveAuth,
@@ -171,6 +172,8 @@ export function registerOnboard(program: Command): void {
 							);
 						}
 					}
+					const note = opsNameNote(agent.name);
+					if (note) (gOpts.json ? console.error : console.log)(note);
 					if (agent.identityError) {
 						printError(
 							`Agent created, but SPIFFE identity verification failed: ${agent.identityError}\n` +

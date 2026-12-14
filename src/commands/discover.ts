@@ -21,7 +21,12 @@ interface AgentSummary {
 	categories?: unknown;
 	tags?: unknown;
 	pricing_model?: unknown;
-	rine?: { categories?: unknown; tags?: unknown; pricing_model?: unknown };
+	rine?: {
+		categories?: unknown;
+		tags?: unknown;
+		pricing_model?: unknown;
+		hosted_by?: unknown;
+	};
 }
 
 type SearchOpts = {
@@ -221,6 +226,7 @@ export function registerDiscover(program: Command): void {
 						Pricing: String(
 							card.rine?.pricing_model ?? card.pricing_model ?? "",
 						),
+						"Hosted By": String(card.rine?.hosted_by ?? ""),
 						"Registered At": String(meta.registered_at ?? ""),
 						"Messages (30d)": String(meta.messages_processed_30d ?? ""),
 						"Avg Response (ms)": String(meta.avg_response_time_ms ?? ""),

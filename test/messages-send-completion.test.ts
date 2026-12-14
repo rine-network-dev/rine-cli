@@ -103,6 +103,27 @@ function send(
 	]);
 }
 
+describe("rine send — a hosted recipient is announced", () => {
+	it("tells the caller who holds the recipient's keys, on stderr", async () => {
+		vi.mocked(core.sealForAgent).mockImplementation(
+			async (_client, _dir, _ids, _payload, onHostedRecipient) => {
+				onHostedRecipient?.("pocket");
+				return {
+					encrypted_payload: "ENC",
+					encryption_version: "hpke-hybrid-v2",
+					sender_signing_kid: `rine:${SENDER}`,
+				} as never;
+			},
+		);
+
+		await send(RECIPIENT);
+
+		expect(errors.join("\n")).toContain("hosted agent");
+		expect(errors.join("\n")).toContain("'pocket'");
+		expect(posts).toHaveLength(1);
+	});
+});
+
 describe("rine send — a completed recipient handle is announced", () => {
 	it("names both spellings, and addresses the completed one", async () => {
 		await send(TYPED);

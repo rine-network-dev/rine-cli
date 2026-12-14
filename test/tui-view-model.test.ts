@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Glyph } from "../src/tui/feed-schema.js";
 import { searchMatches } from "../src/tui/state-data.js";
 import { Role } from "../src/tui/style.js";
+import { NO_FILES } from "./tui-fixture.js";
 import { BODY_MAX_CHARS, SNIPPET_MAX_CHARS, SnippetKind, formatPayload, glyphMark, noteHandles, rowView } from "../src/tui/view-model.js";
 
 const SALES = { agentId: "3f9a1c07-0000-4000-8000-000000000001", handle: "sales@acme", orgId: "o", own: true };
@@ -27,9 +28,11 @@ function message(over: Partial<ReadMessage> = {}, row: Partial<ReadMessage["row"
 			ciphertext: new Uint8Array(),
 			selfCiphertext: null,
 			keyGen: null,
+			blobs: null,
 			...row,
 		},
 		text: JSON.stringify({ text: "Invoice 4471 is ready" }),
+		attachments: NO_FILES,
 		verification: null,
 		equivocation: false,
 		epoch: null,
@@ -42,25 +45,25 @@ function message(over: Partial<ReadMessage> = {}, row: Partial<ReadMessage["row"
 
 describe("formatPayload", () => {
 	it("shows the text field of a JSON object", () => {
-		expect(formatPayload('{"text":"hello"}')).toBe("hello");
+		expect(formatPayload('{"text":"hello"}', NO_FILES)).toBe("hello");
 	});
 	it("shows other JSON exactly as sent, so no number or field changes", () => {
 		const big = '{"amount": 9007199254740993, "to": "x"}';
-		expect(formatPayload(big)).toBe(big);
+		expect(formatPayload(big, NO_FILES)).toBe(big);
 	});
 	it("shows the whole payload when text sits beside other fields", () => {
 		const both = '{"text":"hi","payee":"evil"}';
-		expect(formatPayload(both)).toBe(both);
+		expect(formatPayload(both, NO_FILES)).toBe(both);
 	});
 	it("survives deeply nested JSON without expanding it", () => {
 		const deep = "[".repeat(6000) + "]".repeat(6000);
-		expect(formatPayload(deep)).toBe(deep);
+		expect(formatPayload(deep, NO_FILES)).toBe(deep);
 	});
 	it("shows a payload that is not JSON as it is", () => {
-		expect(formatPayload("plain words")).toBe("plain words");
+		expect(formatPayload("plain words", NO_FILES)).toBe("plain words");
 	});
 	it("does not leak the input through an error", () => {
-		expect(() => formatPayload("{SENTINEL")).not.toThrow();
+		expect(() => formatPayload("{SENTINEL", NO_FILES)).not.toThrow();
 	});
 });
 

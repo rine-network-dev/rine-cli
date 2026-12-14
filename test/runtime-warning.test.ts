@@ -20,6 +20,8 @@ function warningsFor(path: string): string[] {
 	return lines;
 }
 
+const NOT_SIGNING = new Set(["register", "onboard", "org delegate keygen", "org delegate adopt"]);
+
 afterEach(() => {
 	vi.unstubAllEnvs();
 	vi.restoreAllMocks();
@@ -32,10 +34,17 @@ describe("org-key warning over the catalogue", () => {
 		expect(warningsFor("onboard")).toEqual([]);
 	});
 
+	it("test_runtime_warning_when_keygen_in_agent_runtime_is_silent", () => {
+		vi.stubEnv("CLAUDECODE", "1");
+		expect(warningsFor("org delegate keygen")).toEqual([]);
+		expect(warningsFor("org delegate adopt")).toEqual([]);
+		expect(warningsFor("org delegate create")).toHaveLength(1);
+	});
+
 	it("test_org_key_warning_when_catalogue_op_then_only_admin_tier_warns", () => {
 		vi.stubEnv("CLAUDECODE", "1");
 		for (const op of listOperations()) {
-			if (op.cli === undefined || op.cli === "register" || op.cli === "onboard") continue;
+			if (op.cli === undefined || NOT_SIGNING.has(op.cli)) continue;
 			const lines = warningsFor(op.cli);
 			if (op.tier === OpTier.Admin)
 				expect(lines, op.cli).toEqual([orgKeyWarning("Claude Code", op.cli)]);

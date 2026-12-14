@@ -369,6 +369,24 @@ describe("onboard command — happy path (text mode)", () => {
 			`Org verification words: ${MOCK_REG_RESULT.org_words}`,
 		);
 	});
+
+	it("notes, without refusing, that an agent named ops will not be the fleet console", async () => {
+		vi.spyOn(outputModule, "printTable").mockImplementation(() => {});
+		vi.spyOn(core, "performAgentCreation").mockResolvedValue({ ...MOCK_AGENT, name: "ops" });
+
+		await makeProgram({ json: false }).parseAsync(BASE_ARGS.map((a) => (a === "my-agent" ? "ops" : a)));
+
+		expect(capturedText()).toContain(core.OPS_NAME_NOTE);
+		expect(process.exitCode).toBeUndefined();
+	});
+
+	it("says nothing about ops for any other agent name", async () => {
+		vi.spyOn(outputModule, "printTable").mockImplementation(() => {});
+
+		await makeProgram({ json: false }).parseAsync(BASE_ARGS);
+
+		expect(capturedText()).not.toContain(core.OPS_NAME_NOTE);
+	});
 });
 
 describe("onboard command — happy path (JSON mode)", () => {

@@ -1,6 +1,7 @@
 import {
 	DEFAULT_PROFILE,
 	compareVerificationWordsForAgent,
+	opsNameNote,
 	performAgentCreation,
 	verificationWordsLines,
 } from "@rine-network/core";
@@ -86,6 +87,8 @@ export function registerAgentCreate(agent: Command, program: Command): void {
 							);
 						}
 					}
+					const note = opsNameNote(data.name);
+					if (note) (gOpts.json ? console.error : console.log)(note);
 					if (data.identityError) {
 						printError(
 							`Agent created, but SPIFFE identity verification failed: ${data.identityError}\n` +

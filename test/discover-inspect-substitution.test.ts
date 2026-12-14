@@ -64,6 +64,22 @@ function run(args: string[], globalOpts: Record<string, unknown> = {}) {
 	return program.parseAsync(["node", "rine", "discover", ...args]);
 }
 
+describe("discover inspect — the hosted marker", () => {
+	it("shows the operator slug when the card carries one", async () => {
+		vi.spyOn(core.HttpClient, "publicGet").mockResolvedValue({
+			card: { name: "Kofi", rine: { hosted_by: "pocket" } },
+		} as never);
+		const rows: Record<string, unknown>[][] = [];
+		vi.spyOn(outputModule, "printTable").mockImplementation((r) => {
+			rows.push(r);
+		});
+
+		await run(["inspect", AGENT_ID]);
+
+		expect(rows[0]?.[0]).toMatchObject({ "Hosted By": "pocket" });
+	});
+});
+
 describe("discover inspect — the substitution is announced", () => {
 	it("names both spellings when the handle was completed", async () => {
 		await run(["inspect", TYPED]);

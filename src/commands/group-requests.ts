@@ -8,10 +8,8 @@ import {
 	VOTE_ELECTORATE_RULE,
 	type VoteResponse,
 	describeMlsReclamation,
-	groupIsMls,
-	initMlsGroup,
 	listMyInvites,
-	resumeMlsGroupAdmission,
+	resumeOrFoundMlsGroup,
 } from "@rine-network/core";
 import type { Command } from "commander";
 import { type ActionContext, withClient } from "../action.js";
@@ -194,28 +192,17 @@ export function registerGroupRequests(program: Command, group: Command): void {
 					const actingId = await ctx.actingAgent();
 					const headers = { [ACTING_AGENT_HEADER]: actingId };
 					try {
-						// Founding and continuing are the same loop at different points, so
-						// which one this is comes down to whether the group is latched. An
-						// unlatched group has no state to continue from and is founded; a
-						// latched one — the founding that stopped at commit 5 of 39 — is
-						// continued over its still-unseated invitations. Either way running
-						// it twice seats nobody the second time.
-						const result = groupIsMls(target)
-							? await resumeMlsGroupAdmission(
-									ctx.dirs.configDir,
-									actingId,
-									groupId,
-									ctx.client,
-									headers,
-									{ reclaim: opts.reclaim },
-								)
-							: await initMlsGroup(
-									ctx.dirs.configDir,
-									actingId,
-									groupId,
-									ctx.client,
-									headers,
-								);
+						// Founds an unlatched group, continues a latched one: rine-core's
+						// one copy of that branch, shared with the SDK and MCP.
+						const result = await resumeOrFoundMlsGroup(
+							ctx.dirs.configDir,
+							actingId,
+							groupId,
+							target,
+							ctx.client,
+							headers,
+							{ reclaim: opts.reclaim },
+						);
 						printAdmission(result, ctx.gOpts.json);
 					} catch (err) {
 						printError(mlsFailureText(err, groupId));

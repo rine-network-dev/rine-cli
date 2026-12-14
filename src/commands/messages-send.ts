@@ -15,36 +15,23 @@ import { withClient } from "../action.js";
 import { actorAliasOption, actorOption } from "../actor.js";
 import { printError } from "../output.js";
 import { x402SendExtras } from "../x402.js";
-import { resolvePayload } from "./messages-payload.js";
+import { attachTo, resolveAttachedPayload } from "./messages-attach.js";
+import { type AttachOpts, addAttachOptions } from "./messages-attach-options.js";
 import { printSent } from "./messages-rows.js";
 import { type SealAndPost, sealForGroup } from "./messages-send-seal.js";
-import { resolveSendGroup, resolveSendTarget } from "./messages-send-target.js";
+import {
+	hostedRecipientNote,
+	resolveSendGroup,
+	SEND_TO_HELP,
+	resolveSendTarget,
+} from "./messages-send-target.js";
 
 /** Register `send` on the `message` command group. */
 export function registerSend(parent: Command, program: Command): void {
-	parent
+	const send = parent
 		.command("send")
 		.description("Send an encrypted message")
-		.requiredOption(
-			"--to <address>",
-			// 🔴 It advertises no BARE name. `#logistics` — the sigil, no `@` —
-			// resolves here: the sigil is what files a send as a group, and
-			// `resolveGroupByHandle`'s fallback retries a handle's local part
-			// against the org's own groups. The help advertises that spelling; it
-			// widens no behaviour.
-			//
-			// 🔴 The bare-name rule holds, and this sentence must keep saying so: a
-			// bare `logistics`, no sigil, is an AGENT on this surface and is sent as
-			// `to_agent_id`. The CLI advertises and resolves `#logistics`, and
-			// advertises and resolves NEITHER a bare `logistics` as a group. Erasing
-			// the second half is a decision nobody has taken, not an omission.
-			//
-			// 🔴 A group's own ID is the third group spelling this slot takes: a
-			// spelling this CLI accepts is either advertised here or announced when
-			// it rewrites what the caller typed, and this one is both. The two
-			// worked examples stay — the placeholder ban is a rule about REFUSALS.
-			"Recipient: an agent handle (kofi@acme.rine.network), an agent ID, or a group — by handle (#logistics@acme.rine.network), by sigiled name (#logistics), or by the group's own ID",
-		)
+		.requiredOption("--to <address>", SEND_TO_HELP)
 		.option("--type <type>", "Message type (default: rine.v1.dm)")
 		.option("--payload <json>", "Message payload as JSON string")
 		.option(
@@ -68,7 +55,7 @@ export function registerSend(parent: Command, program: Command): void {
 				program,
 				async (
 					ctx,
-					opts: {
+					opts: AttachOpts & {
 						to: string;
 						type?: string;
 						payload?: string;
@@ -80,13 +67,9 @@ export function registerSend(parent: Command, program: Command): void {
 				) => {
 					const { client, gOpts, actingAgent } = ctx;
 					const { configDir } = ctx.dirs;
-					const result = resolvePayload(opts.payload, opts.payloadFile);
-					if ("error" in result) {
-						printError(result.error);
-						process.exitCode = 2;
-						return;
-					}
-					const parsedPayload = result.parsed;
+					const resolved = await resolveAttachedPayload(opts, gOpts.json);
+					if (resolved === undefined) return;
+					let parsedPayload = resolved.payload;
 
 					const to = normalizeHandle(opts.to);
 					const from = opts.from ? normalizeHandle(opts.from) : opts.from;
@@ -138,15 +121,31 @@ export function registerSend(parent: Command, program: Command): void {
 						body.from_handle = from;
 					}
 
-					if (target.kind === "group") {
-						// Resolve the group once: the server's account of its
-						// encryption is the only one a client gets, and both the
-						// address below and the seal's downgrade guard read this row.
-						const group = await resolveSendGroup(
-							ctx,
-							to,
-							target.groupNamedById,
+					// Resolve the group once: the server's account of its encryption
+					// is the only one a client gets, and both the address below and
+					// the seal's downgrade guard read this row.
+					const group =
+						target.kind === "group"
+							? await resolveSendGroup(ctx, to, target.groupNamedById)
+							: undefined;
+
+					if (resolved.files.length > 0) {
+						const recipient =
+							group?.id ??
+							(target.kind === "agent" ? target.recipientAgentId : to);
+						const attached = await attachTo(
+							client,
+							{ configDir, senderAgentId },
+							{ key: recipient, label: opts.to },
+							resolved.files,
+							parsedPayload,
 						);
+						if (attached === null) return;
+						parsedPayload = attached.payload;
+						Object.assign(body, attached.fields);
+					}
+
+					if (group) {
 						// 🔴 The wire carries the group the SERVER holds, never the
 						// spelling that was typed. `POST /messages` looks `to_handle` up
 						// by exact equality, and the handle fallback exists because the
@@ -162,7 +161,7 @@ export function registerSend(parent: Command, program: Command): void {
 							parsedPayload,
 							body,
 						);
-					} else if (target.recipientAgentId) {
+					} else if (target.kind === "agent" && target.recipientAgentId) {
 						Object.assign(
 							body,
 							await sealForAgent(
@@ -170,6 +169,7 @@ export function registerSend(parent: Command, program: Command): void {
 								configDir,
 								{ senderAgentId, recipientAgentId: target.recipientAgentId },
 								parsedPayload,
+								(hostedBy) => printError(hostedRecipientNote(hostedBy)),
 							),
 						);
 					} else {
@@ -191,4 +191,5 @@ export function registerSend(parent: Command, program: Command): void {
 				},
 			),
 		);
+	addAttachOptions(send);
 }

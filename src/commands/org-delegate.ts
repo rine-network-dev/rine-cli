@@ -1,4 +1,5 @@
 import {
+	DELEGATE_NAME_RE,
 	DelegateScope,
 	type DelegateView,
 	UUID_RE,
@@ -13,8 +14,7 @@ import {
 import type { Command } from "commander";
 import { type ActionContext, withClient } from "../action.js";
 import { printJson, printTable, printText } from "../output.js";
-
-const NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+import { registerOrgDelegateHolder } from "./org-delegate-holder.js";
 
 interface CreateOpts {
 	name: string;
@@ -56,14 +56,20 @@ async function createWithKey(
 		parseScopes(opts.scope),
 		publicKey,
 	);
-	if (ctx.gOpts.json) printJson(delegate);
-	else printText(created(delegate));
+	if (ctx.gOpts.json) {
+		printJson(delegate);
+		return;
+	}
+	printText(created(delegate));
+	printText(
+		`The holder runs: rine org delegate adopt --name ${delegate.name} --id ${delegate.id} --org ${ctx.auth?.orgId ?? "<org-id>"}`,
+	);
 }
 
 async function create(ctx: ActionContext, opts: CreateOpts): Promise<void> {
 	const { client, gOpts, dirs, custody, auth } = ctx;
 	const { configDir } = dirs;
-	if (!NAME_RE.test(opts.name)) {
+	if (!DELEGATE_NAME_RE.test(opts.name)) {
 		throw new Error(
 			"--name must be lowercase letters, digits and dashes, at most 32 characters.",
 		);
@@ -154,6 +160,8 @@ export function registerOrgDelegate(org: Command, program: Command): void {
 			"Register this public key instead of generating one; no private key or profile is kept here",
 		)
 		.action(withClient(program, create));
+
+	registerOrgDelegateHolder(delegate, program);
 
 	delegate
 		.command("list")

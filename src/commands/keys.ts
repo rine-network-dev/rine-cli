@@ -2,8 +2,10 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
 import {
+	type AgentKeyMatch,
 	type AgentKeysResponse,
 	RineApiError,
+	agentKeyMatch,
 	agentKeysExist,
 	loadAgentKeys,
 	rotateAgentWithSeats,
@@ -14,6 +16,15 @@ import { actorOption } from "../actor.js";
 import { printJson, printTable } from "../output.js";
 import { printRotationReport } from "./keys-rotate-report.js";
 import { registerKeysTransfer } from "./keys-transfer.js";
+
+/** The `Keys` row for each answer: "local ≠ server" is what used to read as "local + server". */
+const KEYS_LABEL: Record<AgentKeyMatch, string> = {
+	match: "local + server",
+	mismatch: "local ≠ server",
+	local_only: "local only",
+	server_only: "server only",
+	none: "none",
+};
 
 function backupKeys(configDir: string, agentId: string): void {
 	const dir = join(configDir, "keys", agentId);
@@ -113,13 +124,7 @@ export function registerKeys(program: Command): void {
 						}
 					}
 
-					const keysLabel = hasLocal && hasServer
-						? "local + server"
-						: hasLocal
-							? "local only"
-							: hasServer
-								? "server only"
-								: "none";
+					const keyMatch = agentKeyMatch(configDir, agentId, serverKeys);
 
 					if (gOpts.json) {
 						printJson({
@@ -127,6 +132,7 @@ export function registerKeys(program: Command): void {
 							handle,
 							local_keys: hasLocal,
 							server_keys: hasServer,
+							key_match: keyMatch,
 							signing_fingerprint:
 								sigFingerprint !== "-" ? sigFingerprint : null,
 							encryption_fingerprint:
@@ -140,7 +146,7 @@ export function registerKeys(program: Command): void {
 							{ Field: "Handle", Value: handle },
 							{ Field: "Local Keys", Value: hasLocal ? "yes" : "no" },
 							{ Field: "Server Keys", Value: hasServer ? "yes" : "no" },
-							{ Field: "Keys", Value: keysLabel },
+							{ Field: "Keys", Value: KEYS_LABEL[keyMatch] },
 							{
 								Field: "Signing Fingerprint",
 								Value: sigFingerprint,

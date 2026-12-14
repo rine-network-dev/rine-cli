@@ -1,4 +1,7 @@
-import type { ReadMessage } from "@rine-network/core";
+import type { AttachmentListing, ReadMessage } from "@rine-network/core";
+
+/** What a message with no files lists beside its text. */
+export const NO_FILES: AttachmentListing = { entries: [], malformed: null };
 
 export const SALES = {
 	agentId: "3f9a1c07-0000-4000-8000-000000000001",
@@ -47,9 +50,11 @@ export function messageOf(
 			ciphertext: new Uint8Array([1]),
 			selfCiphertext: null,
 			keyGen: null,
+			blobs: null,
 			...row,
 		},
 		text: null,
+		attachments: NO_FILES,
 		verification: null,
 		equivocation: false,
 		epoch: null,

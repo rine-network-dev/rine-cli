@@ -17,6 +17,29 @@ import { announceHandleCompletion } from "../handle-completion.js";
 import { printError } from "../output.js";
 import { withEvictionPointerIfHeld } from "./group-eviction.js";
 
+/**
+ * The help line of `--to`.
+ *
+ * 🔴 It advertises no BARE name. `#logistics` — the sigil, no `@` —
+ * resolves here: the sigil is what files a send as a group, and
+ * `resolveGroupByHandle`'s fallback retries a handle's local part
+ * against the org's own groups. The help advertises that spelling; it
+ * widens no behaviour.
+ *
+ * 🔴 The bare-name rule holds, and this sentence must keep saying so: a
+ * bare `logistics`, no sigil, is an AGENT on this surface and is sent as
+ * `to_agent_id`. The CLI advertises and resolves `#logistics`, and
+ * advertises and resolves NEITHER a bare `logistics` as a group. Erasing
+ * the second half is a decision nobody has taken, not an omission.
+ *
+ * 🔴 A group's own ID is the third group spelling this slot takes: a
+ * spelling this CLI accepts is either advertised here or announced when
+ * it rewrites what the caller typed, and this one is both. The two
+ * worked examples stay — the placeholder ban is a rule about REFUSALS.
+ */
+export const SEND_TO_HELP =
+	"Recipient: an agent handle (kofi@acme.rine.network), an agent ID, or a group — by handle (#logistics@acme.rine.network), by sigiled name (#logistics), or by the group's own ID";
+
 export type SendTarget =
 	| { readonly kind: "group"; readonly groupNamedById: GroupRead | undefined }
 	| { readonly kind: "agent"; readonly recipientAgentId: string };
@@ -40,6 +63,16 @@ export type SendTarget =
  */
 function groupIdRecipientNote(spelling: string, handle: string): string {
 	return `Note: '${spelling}' is a group ID, so this was addressed to the group '${handle}' and not to an agent.`;
+}
+
+/**
+ * What `rine send` tells its caller when the recipient's keys are held by an
+ * operator for its user (the server's hosted marker), not by the agent's own org.
+ * It names the slug and the fact, and says nothing about trust: the marker states
+ * who holds the keys, nothing more.
+ */
+export function hostedRecipientNote(hostedBy: string): string {
+	return `Note: the recipient is a hosted agent; its keys are held by '${hostedBy}' on its user's behalf.`;
 }
 
 /**

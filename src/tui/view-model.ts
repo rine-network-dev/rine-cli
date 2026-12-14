@@ -3,7 +3,8 @@
  * The body is made in a fixed order: parse the decrypted JSON, format it, scrub the result, then
  * clip it, so a JSON escape that decodes to a control is removed after decoding.
  */
-import { type ReadMessage, displayHandle, safeBlock } from "@rine-network/core";
+import { type AttachmentListing, type ReadMessage, displayHandle, safeBlock } from "@rine-network/core";
+import { attachmentBody } from "./attachment-body.js";
 import { clean } from "./clean.js";
 import {
 	EQUIVOCATION_SENTENCE,
@@ -76,7 +77,6 @@ export interface RowView extends ListRow {
 export const shortId = (id: string): string => clean(id).slice(0, SHORT_ID_CHARS);
 
 type Party = ReadMessage["row"]["sender"];
-
 const pad = (n: number): string => String(n).padStart(2, "0");
 
 function localTime(micros: number): Date {
@@ -84,12 +84,12 @@ function localTime(micros: number): Date {
 }
 
 /**
- * The decrypted payload as display text: a JSON string's value, the `text` field of an object that
- * has no other field, else the payload exactly as sent. JSON is never re-serialised, so a large
- * integer, a key order or a second field cannot change or vanish on its way to an audit view, and a
- * deeply nested payload costs nothing beyond the parse.
+ * The decrypted payload as display text: a JSON string's value, the `text` of an object with no other
+ * field, else the payload as sent (never re-serialised); a message with files shows them, never a key.
  */
-export function formatPayload(plaintext: string): string {
+export function formatPayload(plaintext: string, attachments: AttachmentListing): string {
+	const withFiles = attachmentBody(plaintext, attachments);
+	if (withFiles !== null) return withFiles;
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(plaintext);
@@ -157,7 +157,7 @@ export function rowView(
 	const verdict = verdictOf(message);
 	const sentence = message.gap === null ? null : gapSentence(message.gap, handles);
 	const shown =
-		message.text === null ? null : safeBlock(formatPayload(message.text), BODY_MAX_CHARS);
+		message.text === null ? null : safeBlock(formatPayload(message.text, message.attachments), BODY_MAX_CHARS);
 	const body = shown?.text ?? null;
 	const verdictLabel = sentence ?? VERIFICATION_LABEL[verdict];
 	const labels = rowLabels(row, ownSlug);

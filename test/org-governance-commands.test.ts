@@ -165,6 +165,23 @@ describe("org delegate", () => {
 		expect(h.calls).toHaveLength(1);
 	});
 
+	it("test_create_with_public_key_when_done_prints_id_and_org_for_holder", async () => {
+		h.reply = () => views.delegate(DEL);
+		await run(
+			program(),
+			"org",
+			"delegate",
+			"create",
+			"--name",
+			"fleet",
+			"--scope",
+			"suspend",
+			"--public-key",
+			"K".repeat(43),
+		);
+		expect(h.out.join("\n")).toContain(`adopt --name ops --id ${DEL} --org ${ORG}`);
+	});
+
 	it("test_delegate_create_when_scope_unknown_or_profile_taken_then_refuses_before_any_request", async () => {
 		await run(
 			program(),

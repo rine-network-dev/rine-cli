@@ -1091,18 +1091,17 @@ describe("group leave — both retirements run, and the sentence is per group ty
 describe("group resume-admission", () => {
 	it("continues a latched group over its still-unseated invitations", async () => {
 		const resume = vi
-			.spyOn(core, "resumeMlsGroupAdmission")
+			.spyOn(core, "resumeOrFoundMlsGroup")
 			.mockResolvedValue(admissionResult({ added: 3, outcomes: [] }));
-		const init = vi.spyOn(core, "initMlsGroup");
 		stubHttp({ get: { [`/groups/${GROUP_ID}`]: group() } });
 
 		await run(["resume-admission", GROUP_ID]);
 
-		expect(init).not.toHaveBeenCalled();
 		expect(resume).toHaveBeenCalledWith(
 			CONFIG_DIR,
 			ADMIN_ID,
 			GROUP_ID,
+			group(),
 			expect.any(core.HttpClient),
 			{ "X-Rine-Agent": ADMIN_ID },
 			// Reclamation is off unless the operator asks for it. It
@@ -1115,7 +1114,7 @@ describe("group resume-admission", () => {
 	});
 
 	it("retires orphaned leaves only when --reclaim is given, and says what it cost", async () => {
-		const resume = vi.spyOn(core, "resumeMlsGroupAdmission").mockResolvedValue(
+		const resume = vi.spyOn(core, "resumeOrFoundMlsGroup").mockResolvedValue(
 			admissionResult({
 				added: 0,
 				outcomes: [],
@@ -1137,6 +1136,7 @@ describe("group resume-admission", () => {
 			CONFIG_DIR,
 			ADMIN_ID,
 			GROUP_ID,
+			group(),
 			expect.any(core.HttpClient),
 			{ "X-Rine-Agent": ADMIN_ID },
 			{ reclaim: true },
@@ -1148,7 +1148,7 @@ describe("group resume-admission", () => {
 	});
 
 	it("renders a declined reclamation as its own sentence, not as a silent zero", async () => {
-		vi.spyOn(core, "resumeMlsGroupAdmission").mockResolvedValue(
+		vi.spyOn(core, "resumeOrFoundMlsGroup").mockResolvedValue(
 			admissionResult({
 				reclamation: {
 					found: 0,
@@ -1172,23 +1172,31 @@ describe("group resume-admission", () => {
 		expect(text).not.toContain("Every leaf");
 	});
 
-	it("founds a group whose very first commit never landed", async () => {
-		const init = vi
-			.spyOn(core, "initMlsGroup")
+	// Which arm runs (found or resume) is the shared helper's call, pinned on the
+	// real code in rine-core/test/mls-admission.test.ts ("resumeOrFoundMlsGroup").
+	it("test_resume_admission_cli_when_unlatched_calls_shared_helper", async () => {
+		const resume = vi
+			.spyOn(core, "resumeOrFoundMlsGroup")
 			.mockResolvedValue(admissionResult());
-		const resume = vi.spyOn(core, "resumeMlsGroupAdmission");
 		stubHttp({
 			get: { [`/groups/${GROUP_ID}`]: group({ mls_group_id: null }) },
 		});
 
 		await run(["resume-admission", GROUP_ID]);
 
-		expect(resume).not.toHaveBeenCalled();
-		expect(init).toHaveBeenCalled();
+		expect(resume).toHaveBeenCalledWith(
+			CONFIG_DIR,
+			ADMIN_ID,
+			GROUP_ID,
+			expect.objectContaining({ mls_group_id: null }),
+			expect.any(core.HttpClient),
+			{ "X-Rine-Agent": ADMIN_ID },
+			{ reclaim: undefined },
+		);
 	});
 
 	it("refuses an open group, which has no ratchet tree to seat anyone in", async () => {
-		const resume = vi.spyOn(core, "resumeMlsGroupAdmission");
+		const resume = vi.spyOn(core, "resumeOrFoundMlsGroup");
 		stubHttp({ get: { [`/groups/${GROUP_ID}`]: OPEN_GROUP } });
 
 		await run(["resume-admission", GROUP_ID]);
@@ -1206,7 +1214,7 @@ describe("an evicted agent is told it was evicted", () => {
 		const inactive = Object.assign(new Error("group is inactive"), {
 			code: core.MLS_ERR_GROUP_INACTIVE,
 		});
-		vi.spyOn(core, "resumeMlsGroupAdmission").mockRejectedValue(inactive);
+		vi.spyOn(core, "resumeOrFoundMlsGroup").mockRejectedValue(inactive);
 		stubHttp({ get: { [`/groups/${GROUP_ID}`]: group() } });
 
 		await run(["resume-admission", GROUP_ID]);

@@ -18,8 +18,16 @@ export const RUNTIME_MARKERS: readonly {
 	{ runtime: "Hermes", vars: ["HERMES_HOME", "HERMES_SESSION_KEY"] },
 ];
 
-/** The two commands that create the org key: there is no other machine to run them from yet. */
-const KEY_CREATING = new Set(["register", "onboard"]);
+/**
+ * Admin-tier commands that never sign with the org key: the two that create it (there is no
+ * other machine to run them from yet) and the two that set up a delegated key on its holder's machine.
+ */
+const NOT_ORG_KEY_SIGNING = new Set([
+	"register",
+	"onboard",
+	"org delegate keygen",
+	"org delegate adopt",
+]);
 
 /** The warning printed before a command that signs with the org key, inside an agent runtime. */
 export const orgKeyWarning = (runtime: string, path: string): string =>
@@ -33,7 +41,7 @@ export function runtimeOf(
 }
 
 /**
- * Before every Admin-tier command except the two that create the org key, print the warning
+ * Before every Admin-tier command except those in {@link NOT_ORG_KEY_SIGNING}, print the warning
  * on stderr when a runtime marker is set. It runs before the action body, so before any
  * confirmation, and prints under `--yes` and `--json` too; stdout is untouched.
  */
@@ -42,7 +50,7 @@ export function warnBeforeOrgKey(program: Command): void {
 		const runtime = runtimeOf();
 		if (runtime === undefined) return;
 		const path = commandPath(action);
-		if (KEY_CREATING.has(path)) return;
+		if (NOT_ORG_KEY_SIGNING.has(path)) return;
 		if (operationByCli(path)?.tier === OpTier.Admin)
 			printError(orgKeyWarning(runtime, path));
 	});

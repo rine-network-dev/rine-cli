@@ -22,7 +22,20 @@ import { withClient } from "../action.js";
 import { actorOption } from "../actor.js";
 import { printError, printJson, printTable, printText } from "../output.js";
 import { markIfSettled, openMessage } from "./messages-read-decrypt.js";
-import { jsonRow, msgFrom, msgGroup, msgTo, verifiedMark } from "./messages-rows.js";
+import {
+	decryptedFields,
+	payloadCell,
+	printAttachments,
+} from "./messages-read-attachments.js";
+import {
+	jsonRow,
+	msgFrom,
+	msgGroup,
+	msgTo,
+	openedRow,
+	readRow,
+	verifiedMark,
+} from "./messages-rows.js";
 
 /**
  * What `read` itself takes, beside the actor flag every verb here declares.
@@ -30,8 +43,8 @@ import { jsonRow, msgFrom, msgGroup, msgTo, verifiedMark } from "./messages-rows
  * A single plain boolean with no `--no-peek` counterpart, deliberately: the
  * default IS today's behaviour, so the negation would only spell out an absence,
  * and a negation pair on a subcommand registered both top-level and nested is
- * the one shape this CLI has already been bitten by — `discover agents
- * --no-verified` is still broken for exactly that reason.
+ * a shape this CLI has been bitten by before (`discover agents --no-verified`
+ * works today and has a regression test, but the pair is not free).
  */
 interface ReadOpts {
 	/**
@@ -45,6 +58,8 @@ interface ReadOpts {
 	 * still offered it.
 	 */
 	peek?: boolean;
+	/** Print the text of inline attachments under the table. */
+	showInline?: boolean;
 }
 
 /** Register `read` on the `message` command group. */
@@ -60,6 +75,7 @@ export function addReadCommand(parent: Command, program: Command): void {
 			"--peek",
 			"Read without marking the message delivered (it stays new)",
 		)
+		.option("--show-inline", "Print the text of inline attachments")
 		.action(
 			withClient(
 				program,
@@ -141,10 +157,7 @@ export function addReadCommand(parent: Command, program: Command): void {
 									...data,
 									// Withheld, not empty: an authenticity failure yields the
 									// verdict and no content, so there is nothing to parse.
-									decrypted_payload:
-										decResult.plaintext === undefined
-											? null
-											: JSON.parse(decResult.plaintext),
+									...decryptedFields(decResult.plaintext, data.blobs),
 									signature_verified: decResult.verified,
 									verification_status: decResult.verificationStatus,
 									sender_kid: decResult.senderKid,
@@ -163,9 +176,18 @@ export function addReadCommand(parent: Command, program: Command): void {
 										// the sentinel every surface renders for it. A missing sender
 										// key never reaches this cell: it leaves no result at all and
 										// falls through to the refused table below.
-										decResult.plaintext?.slice(0, 200) ?? THREAD_UNAVAILABLE,
+										payloadCell(decResult.plaintext) ?? THREAD_UNAVAILABLE,
 									),
 								]);
+								await printAttachments(
+									client,
+									{
+										data,
+										senderAgentId: fromAgentId as string,
+										plaintext: decResult.plaintext, verified: decResult.verified,
+									},
+									opts.showInline,
+								);
 							}
 							return;
 						}
@@ -220,34 +242,4 @@ export function addReadCommand(parent: Command, program: Command): void {
 				},
 			),
 		);
-}
-
-/** The columns every rendering of one read shares, in one order. */
-function readRow(data: MessageRead): Record<string, unknown> {
-	return {
-		ID: data.id,
-		"Conversation ID": data.conversation_id,
-		From: msgFrom(data),
-		To: msgTo(data),
-		Group: msgGroup(data),
-		Type: data.type,
-	};
-}
-
-/**
- * One row for a message this read tried to open — whether it opened, withheld
- * its content or would not open at all. One shape for all three, so a refused
- * read and a successful one are read off the same columns.
- */
-function openedRow(
-	data: MessageRead,
-	verified: string,
-	payload: string,
-): Record<string, unknown> {
-	return {
-		...readRow(data),
-		Verified: verified,
-		Payload: payload,
-		Created: data.created_at,
-	};
 }

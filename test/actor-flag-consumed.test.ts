@@ -195,7 +195,7 @@ const FIXTURES: Record<string, Fixture> = {
 	"group resume-admission": {
 		argv: [GROUP_ID],
 		stub: () => {
-			vi.spyOn(core, "initMlsGroup").mockResolvedValue(ADMISSION);
+			vi.spyOn(core, "resumeOrFoundMlsGroup").mockResolvedValue(ADMISSION);
 		},
 	},
 	"group vote": {

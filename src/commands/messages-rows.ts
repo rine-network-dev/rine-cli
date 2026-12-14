@@ -115,3 +115,33 @@ export function threadRow(e: ThreadRowEntry): Record<string, unknown> {
 		Created: e.created_at,
 	};
 }
+
+/** The columns every rendering of one read shares, in one order. */
+export function readRow(data: MessageRead): Record<string, unknown> {
+	return {
+		ID: data.id,
+		"Conversation ID": data.conversation_id,
+		From: msgFrom(data),
+		To: msgTo(data),
+		Group: msgGroup(data),
+		Type: data.type,
+	};
+}
+
+/**
+ * One row for a message this read tried to open — whether it opened, withheld
+ * its content or would not open at all. One shape for all three, so a refused
+ * read and a successful one are read off the same columns.
+ */
+export function openedRow(
+	data: MessageRead,
+	verified: string,
+	payload: string,
+): Record<string, unknown> {
+	return {
+		...readRow(data),
+		Verified: verified,
+		Payload: payload,
+		Created: data.created_at,
+	};
+}

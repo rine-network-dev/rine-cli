@@ -147,3 +147,37 @@ describe("keys export/import", () => {
 		expect(fs.existsSync(join(dstDir, "keys"))).toBe(false);
 	});
 });
+
+// Keys on both sides used to read "local + server" even when they differed,
+// which hid the "nobody can read my messages" cause.
+describe("keys status", () => {
+	it("test_keys_status_when_mismatch_prints_local_differs_from_server", async () => {
+		core.saveAgentKeys(srcDir, AGENT_ID, derivedAgentKeys(AGENT_ID, 0));
+		const published = derivedAgentKeys(AGENT_ID, 1);
+		vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(srcDir));
+		// The server's published copy: one generation on from the keys on disk.
+		const served = {
+			signing_public_key: { x: core.toBase64Url(published.signing.publicKey) },
+			encryption_public_key: {
+				x: core.toBase64Url(published.encryption.publicKey),
+			},
+			pq_encryption_public_key: {
+				x: core.toBase64Url(published.pqEncryption.publicKey),
+			},
+		};
+		const fetched = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(async () => Response.json(served));
+		const table = vi.spyOn(outputModule, "printTable");
+
+		await run("status");
+
+		expect(String(fetched.mock.calls[0]![0])).toContain(
+			`/agents/${AGENT_ID}/keys`,
+		);
+		expect(table.mock.calls[0]![0]).toContainEqual({
+			Field: "Keys",
+			Value: "local ≠ server",
+		});
+	});
+});
