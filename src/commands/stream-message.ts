@@ -113,10 +113,11 @@ async function settleAndPrint(env: StreamEnv, dataStr: string): Promise<void> {
 	if (!(env.hideControl && control)) console.log(line);
 }
 
+/** Print one event; returns the row's handling when it has one, so the caller can tell when it settled. */
 export function handleStreamEvent(
 	env: StreamEnv,
 	{ event, data, id }: StreamEvent,
-): void {
+): Promise<void> | undefined {
 	if (event === "heartbeat") void env.acks.flush();
 	if (env.json) {
 		// `--json` prints the raw event, so `--hide-control` only drops the line.
@@ -128,9 +129,9 @@ export function handleStreamEvent(
 	} else if (event === "heartbeat" && env.verbose) {
 		process.stderr.write(`[heartbeat] ${data}\n`);
 	}
-	if (event === "message") {
-		const settling = settleAndPrint(env, data);
-		env.inFlight.add(settling);
-		void settling.finally(() => env.inFlight.delete(settling));
-	}
+	if (event !== "message") return undefined;
+	const settling = settleAndPrint(env, data);
+	env.inFlight.add(settling);
+	void settling.finally(() => env.inFlight.delete(settling));
+	return settling;
 }

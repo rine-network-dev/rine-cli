@@ -10,6 +10,8 @@ import {
 	X402Error,
 	loadOrgFromOwner,
 	orgIdOfAgent,
+	raisePolicyFloor,
+	readPolicyFloor,
 	readStoredPolicy,
 	savePolicy,
 	savePolicyUnlessSigned,
@@ -66,19 +68,27 @@ function saveForAgent(
 	force: boolean,
 ): boolean {
 	// An agent-only runtime holds no org root, so it never reads the owner dir.
-	const org = dirs.agentOnly === true ? undefined : loadOrgFromOwner(dirs.ownerDir);
+	const ownerDir = dirs.agentOnly === true ? undefined : dirs.ownerDir;
+	const org = ownerDir === undefined ? undefined : loadOrgFromOwner(ownerDir);
 	if (
+		ownerDir === undefined ||
 		org === undefined ||
 		org.orgId !== orgIdOfAgent(dirs.configDir, agentId)
 	) {
 		saveUnsigned(dirs, agentId, policy, force);
 		return false;
 	}
+	// Stamp at least the floor, so a clock stepped back never signs below it.
+	const iat = Math.max(
+		Math.floor(Date.now() / 1000),
+		readPolicyFloor(ownerDir, agentId) ?? 0,
+	);
 	saveSignedPolicy(
 		dirs.configDir,
 		agentId,
-		signPolicy(policy, agentId, org.ed25519.privateKey),
+		signPolicy(policy, agentId, org.ed25519.privateKey, iat),
 	);
+	raisePolicyFloor(ownerDir, agentId, iat);
 	return true;
 }
 

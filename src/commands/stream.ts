@@ -15,7 +15,7 @@ import {
 	openStreamConnection,
 } from "./stream-connection.js";
 import { STREAM_HIDE_CONTROL_HELP } from "./hide-control.js";
-import { loadStreamCursor, saveStreamCursor } from "./stream-cursor.js";
+import { createSettledCursor, loadStreamCursor } from "./stream-cursor.js";
 import { STREAM_JSON_HELP, emitLifecycle } from "./stream-lifecycle.js";
 import {
 	closeStreamEnv,
@@ -83,6 +83,7 @@ export function registerStream(program: Command): void {
 					configDir,
 					agentId,
 				);
+				const cursor = createSettledCursor(configDir, agentId);
 				let backoff = 1;
 				let attempt = 0;
 				let mintFresh = false; // set by a 401: the cached token is dead
@@ -153,12 +154,11 @@ export function registerStream(program: Command): void {
 								headers,
 								heartbeatTimeoutMs,
 								onMessage: ({ event, data, id }) => {
+									const settling = handleStreamEvent(env, { event, data, id });
 									if (id) {
 										lastEventId = id;
-										saveStreamCursor(configDir, agentId, id);
+										cursor.track(id, settling);
 									}
-
-									handleStreamEvent(env, { event, data, id });
 								},
 							});
 							if (attempt === 1 && !gOpts.json) {

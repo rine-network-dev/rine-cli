@@ -7,12 +7,17 @@ import { writeAtomic } from "@rine-network/core";
  *
  * `rine stream` keeps `lastEventId` in-process only, so every fresh process
  * (a new shell, a restarted CC-plugin monitor) reconnects cursorless and
- * triggers a full catch-up replay. Persisting the last-seen event id per agent
- * to `$RINE_DIR/state/stream-cursor.json` lets a restart resume precisely via
- * the `Last-Event-ID` header — narrowing the at-most-once window and working
- * even against an un-patched server.
+ * triggers a full catch-up replay. Persisting an event id per agent to
+ * `$RINE_DIR/state/stream-cursor.json` lets a restart resume via the
+ * `Last-Event-ID` header, even against an un-patched server.
  *
- * Both helpers are best-effort: a read/write failure (missing dir, foreign-owned
+ * The persisted id is the last event of the longest prefix whose handling has
+ * finished (see `createSettledCursor`), not the last one that arrived. A row
+ * still being opened when the process exits is therefore delivered again on the
+ * next start: the trade-off is at-least-once across restarts, and consumers
+ * deduplicate by message id.
+ *
+ * The helpers are best-effort: a read/write failure (missing dir, foreign-owned
  * or read-only file) must never crash the stream loop — at worst the next start
  * replays from the server's default bound.
  */
@@ -52,4 +57,39 @@ export function saveStreamCursor(configDir: string, agentId: string, eventId: st
 	} catch {
 		// swallow — a cursor write failure only costs a replay on next start
 	}
+}
+
+export interface SettledCursor {
+	/**
+	 * Register an arrived event. `done` is the handling of that event; without it the
+	 * event has no work and counts as finished at once.
+	 */
+	track(id: string, done?: Promise<void>): void;
+}
+
+/**
+ * A cursor that persists an event id only once it and every event before it have been
+ * handled. "Handled" means the promise settled, whatever the verdict: a row that opened
+ * but could not be acknowledged stays new for the inbox, and holding the cursor on it would
+ * replay everything after it on every restart.
+ */
+export function createSettledCursor(configDir: string, agentId: string): SettledCursor {
+	const queue: { id: string; finished: boolean }[] = [];
+	const persistFinishedPrefix = (): void => {
+		let last: string | undefined;
+		while (queue[0]?.finished) last = queue.shift()?.id;
+		if (last !== undefined) saveStreamCursor(configDir, agentId, last);
+	};
+	return {
+		track(id, done) {
+			const entry = { id, finished: done === undefined };
+			queue.push(entry);
+			const finish = (): void => {
+				entry.finished = true;
+				persistFinishedPrefix();
+			};
+			if (done === undefined) persistFinishedPrefix();
+			else done.then(finish, finish);
+		},
+	};
 }

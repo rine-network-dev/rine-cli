@@ -5,8 +5,10 @@
 // this file owns ONLY the CLI-specific rendering, so nothing here is reshaped.
 
 import {
+	FULFILL_STATUS,
 	type FulfillReceipt,
 	type MessageRead,
+	type PayeeFulfillResult,
 	X402Error,
 	X402FacilitatorError,
 	matchedQuoteToWire,
@@ -58,9 +60,6 @@ export function reportFulfill(
 	]);
 }
 
-/** The machine `status` of a facilitator outage; a refused sender reports its error code. */
-const FACILITATOR_ERROR_STATUS = "facilitator-error";
-
 /**
  * Render a retryable outcome of `rine fulfill`: nothing was settled and no receipt
  * was sent, so the payer's thread stays open and the same payment can be fulfilled
@@ -75,8 +74,40 @@ export function reportRetryable(
 	headline = err.message,
 ): void {
 	const status =
-		err instanceof X402FacilitatorError ? FACILITATOR_ERROR_STATUS : err.code;
+		err instanceof X402FacilitatorError ? FULFILL_STATUS.FACILITATOR_ERROR : err.code;
 	printError(headline);
 	if (json) printJson({ status, ...extra, detail: err.message });
+	process.exitCode = 1;
+}
+
+/**
+ * Render a refusal of `rine fulfill`: nothing was settled and a failure receipt
+ * was threaded, so the payer's thread reaches a terminal state. The exit code is
+ * non-zero.
+ */
+export function reportRefusal(
+	json: boolean,
+	refusal: Extract<
+		PayeeFulfillResult,
+		{
+			status:
+				| typeof FULFILL_STATUS.PAYMENT_REFUSED
+				| typeof FULFILL_STATUS.MALFORMED_PAYLOAD;
+		}
+	>,
+): void {
+	const { status, error, receipt } = refusal;
+	printError(
+		status === FULFILL_STATUS.MALFORMED_PAYLOAD
+			? `Malformed payment payload: ${error.message}`
+			: `Refusing to settle: ${error.message}`,
+	);
+	if (json)
+		printJson({
+			status,
+			code: error.code,
+			detail: error.message,
+			receipt_id: receipt.id,
+		});
 	process.exitCode = 1;
 }

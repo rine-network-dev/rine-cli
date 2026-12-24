@@ -18,6 +18,7 @@ import { registerMessages } from "./commands/messages.js";
 import { registerOnboard } from "./commands/onboard.js";
 import { registerOrg } from "./commands/org.js";
 import { registerPay } from "./commands/pay.js";
+import { registerPlugin } from "./commands/plugin.js";
 import { registerPollToken } from "./commands/poll-token.js";
 import { registerRegister } from "./commands/register.js";
 import { registerRelay } from "./commands/relay.js";
@@ -87,6 +88,7 @@ export function buildProgram(): Command {
 	registerStream(program);
 	registerTui(program);
 	registerRelay(program);
+	registerPlugin(program);
 	registerPollToken(program);
 	registerVerifyIdentity(program);
 	registerIdentity(program);

@@ -45,9 +45,12 @@ function projectDir(record?: object, orgId = "org-1"): string {
 	fs.writeFileSync(
 		join(dir, "profiles.json"),
 		JSON.stringify({ default: profile }),
+		{ mode: 0o600 },
 	);
 	if (record !== undefined)
-		fs.writeFileSync(join(dir, "identity.json"), JSON.stringify(record));
+		fs.writeFileSync(join(dir, "identity.json"), JSON.stringify(record), {
+			mode: 0o600,
+		});
 	return dir;
 }
 

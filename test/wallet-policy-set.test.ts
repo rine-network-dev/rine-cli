@@ -41,6 +41,7 @@ beforeEach(() => {
 	vi.spyOn(console, "error").mockImplementation((l) => stderr.push(String(l)));
 	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(fx.dirs.configDir));
 	vi.spyOn(core, "resolveOwnerDir").mockReturnValue(fx.dirs.ownerDir);
+	vi.stubEnv(core.OWNER_DIR_ENV, fx.dirs.ownerDir);
 	vi.spyOn(core, "resolveApiUrl").mockReturnValue("https://test.rine.network");
 	vi.spyOn(core, "resolveAuth").mockReturnValue(undefined);
 	vi.spyOn(core, "getOrRefreshToken").mockResolvedValue("test-token");
@@ -117,6 +118,29 @@ describe("rine wallet policy set", () => {
 		);
 		expect(read.trust).toBe(core.PolicyTrust.Signed);
 		expect(read.policy).toMatchObject({ autoPay: false, allowRepay: true });
+	});
+
+	it("test_wallet_policy_set_when_signed_raises_floor_to_iat", async () => {
+		const before = Math.floor(Date.now() / 1000);
+		await setPolicy();
+		const floor = core.readPolicyFloor(fx.dirs.ownerDir, AGENT_ID);
+		expect(floor).toBeGreaterThanOrEqual(before);
+		const stored = core.readStoredPolicy(fx.dirs.configDir, AGENT_ID);
+		expect(stored.kind === core.StoredPolicyKind.Signed && stored.iat).toBe(floor);
+	});
+
+	it("test_wallet_policy_set_when_floor_ahead_of_clock_signs_at_floor", async () => {
+		const ahead = Math.floor(Date.now() / 1000) + 100_000;
+		core.raisePolicyFloor(fx.dirs.ownerDir, AGENT_ID, ahead);
+		await setPolicy();
+		expect(core.readPolicyFloor(fx.dirs.ownerDir, AGENT_ID)).toBe(ahead);
+		const read = await core.loadPolicyWithTrust(
+			fx.dirs.configDir,
+			AGENT_ID,
+			{ get: async () => structuredClone(VECTORS.published_keys) },
+			core.SpendPolicyMode.SignedOnly,
+		);
+		expect(read.trust).toBe(core.PolicyTrust.Signed);
 	});
 
 	it("saves unsigned with a note when no org root is here", async () => {

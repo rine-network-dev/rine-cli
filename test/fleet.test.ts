@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as core from "@rine-network/core";
 import { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerFleet } from "../src/commands/fleet.js";
+import * as promptModule from "../src/prompt.js";
 import { derivedAgentKeys } from "./derived-keys.js";
 
 const ROOT = new Uint8Array(32).fill(3);
@@ -16,6 +17,7 @@ let dir: string;
 let logs: string[];
 let errors: string[];
 let fleetCalls: { url: string; body?: Record<string, unknown> }[];
+let confirmSpy: MockInstance<typeof promptModule.promptConfirm>;
 
 function recipientKeyText(): string {
 	const peer = derivedAgentKeys(org.orgId);
@@ -42,6 +44,7 @@ beforeEach(() => {
 	logs = [];
 	errors = [];
 	fleetCalls = [];
+	confirmSpy = vi.spyOn(promptModule, "promptConfirm").mockResolvedValue(true);
 	vi.spyOn(console, "log").mockImplementation((line: string) => void logs.push(line));
 	vi.spyOn(console, "error").mockImplementation((line: string) => void errors.push(line));
 	vi.spyOn(core, "resolveConfigDir").mockReturnValue(core.configDirAt(join(dir, "config")));
@@ -180,6 +183,51 @@ describe("rine fleet connect", () => {
 			expect(refusal.error).toContain(SENTENCE);
 			expect(process.exitCode).toBe(1);
 		});
+	});
+
+	describe("when the fleet is not the rine fleet", () => {
+		it("seals nothing and exits 1 when the person declines", async () => {
+			holdRoot();
+			confirmSpy.mockResolvedValue(false);
+
+			await run({});
+
+			expect(confirmSpy).toHaveBeenCalledOnce();
+			expect(String(confirmSpy.mock.calls[0]?.[0])).toContain("fleet.example.test");
+			expect(errors.join("\n")).toContain("is not the rine fleet");
+			expect(process.exitCode).toBe(1);
+			expect(fleetCalls).toEqual([]);
+		});
+
+		it("prints fleet_host_unconfirmed under --json when the person declines", async () => {
+			holdRoot();
+			confirmSpy.mockResolvedValue(false);
+
+			await run({ json: true });
+
+			expect(JSON.parse(logs.join("\n"))).toMatchObject({ code: "fleet_host_unconfirmed" });
+			expect(process.exitCode).toBe(1);
+			expect(fleetCalls).toEqual([]);
+		});
+
+		it("connects without asking under --yes", async () => {
+			holdRoot();
+
+			await run({}, "--yes");
+
+			expect(confirmSpy).not.toHaveBeenCalled();
+			expect(fleetCalls).toHaveLength(2);
+		});
+	});
+
+	it("connects to the rine fleet without asking", async () => {
+		holdRoot();
+		vi.stubEnv("RINE_FLEET_URL", core.DEFAULT_FLEET_URL);
+
+		await run({});
+
+		expect(confirmSpy).not.toHaveBeenCalled();
+		expect(fleetCalls).toHaveLength(2);
 	});
 
 	it("refuses a plain-http fleet that is not localhost", async () => {

@@ -53,6 +53,10 @@ vi.mock("../src/output.js", () => ({
 vi.mock("../src/commands/stream-cursor.js", () => ({
 	loadStreamCursor: vi.fn(() => undefined),
 	saveStreamCursor: vi.fn(),
+	// The settle ordering has its own tests (stream-cursor.test.ts); here a tracked id is a saved id.
+	createSettledCursor: vi.fn((configDir: string, agentId: string) => ({
+		track: (id: string) => saveStreamCursor(configDir, agentId, id),
+	})),
 }));
 
 const CREATED_AT = "2026-10-01T12:00:00Z";

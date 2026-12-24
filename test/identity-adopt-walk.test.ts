@@ -50,6 +50,7 @@ function folder(record: object = { handle: HANDLE }): string {
 	fs.writeFileSync(
 		join(dir, "identity.json"),
 		JSON.stringify({ home: "/elsewhere/.rine", created_at: "2026-01-02T03:04:05.000Z", ...record }),
+		{ mode: 0o600 },
 	);
 	return dir;
 }
@@ -168,7 +169,7 @@ describe("rine identity adopt of a copied link", () => {
 	it("records the link when the place it is also bound at is", async () => {
 		const entry = store("own");
 		fs.mkdirSync(entry, { recursive: true, mode: 0o700 });
-		fs.writeFileSync(join(entry, "profiles.json"), PROFILES);
+		fs.writeFileSync(join(entry, "profiles.json"), PROFILES, { mode: 0o600 });
 		writeIdentityFile(entry, { home: entry, created_at: "2026-01-02T03:04:05.000Z", handle: HANDLE });
 		const original = join(sandbox.root, "original", ".rine");
 		fs.mkdirSync(join(sandbox.root, "original"));

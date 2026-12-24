@@ -9,41 +9,35 @@
 // The payee NEVER trusts the payer-echoed `pp.accepted`. It binds the
 // payment to the ONE quote it answers — the signed `extensions[quoteMessageId]`
 // ref — loads THAT payee-issued quote by id and reconciles against it. A payment
-// with no/forged/cross-conversation ref fails CLOSED (no settle, no receipt)
-// unless explicit operator expected-terms authorise an out-of-band quote. ALL of
-// that (ref-load, reconcile, verify, settle) lives in rine-core's shared
-// `payee-settle` module (`resolvePayeeRequirement`/`settleToReceipt`); this
-// command is a thin adapter that wires the message plane to it. The payee signs
+// with no/forged/cross-conversation ref fails CLOSED: it settles nothing but still
+// threads a `payment-failed` refusal receipt, so the payer reaches a terminal
+// state (only a facilitator outage or an unreadable sender key sends none).
+// Explicit operator expected-terms authorise an out-of-band quote. ALL of that
+// (decrypt, ref-load, reconcile, verify, settle, receipt) is rine-core's
+// `fulfillPayment`; this command runs the CLI pre-checks, wires the message plane
+// to it and renders the typed result (`x402-receipt.ts`). The payee signs
 // nothing (it holds no payer wallet); it only needs its E2EE keys to decrypt the
-// payment and its own self-sealed quote, and to encrypt the receipt. The receipt
-// build, encrypt + in-thread reply live in rine-core's shared `sendReceipt`; only
-// the CLI-specific terminal rendering lives in `x402-receipt.ts`.
+// payment and its own self-sealed quote, and to encrypt the receipt.
 
 import {
+	FULFILL_STATUS,
 	type FacilitatorConfig,
 	type MessageRead,
-	type PaymentPayload,
-	type ResolvedPayeeRequirement,
-	X402Error,
-	X402FacilitatorError,
-	X402_ERROR,
 	X402_MESSAGE_TYPE,
 	agentKeysExist,
-	decryptMessage,
+	fulfillPayment,
 	parseFacilitatorHeaders,
-	parseX402Payload,
-	refusalReceiptBody,
-	requireVerifiedPlaintext,
 	resolveFacilitatorConfig,
-	resolvePayeeRequirement,
-	sendReceipt,
-	settleToReceipt,
 } from "@rine-network/core";
 import type { Command } from "commander";
 import { withClient } from "../action.js";
 import { actorOption } from "../actor.js";
 import { printError, printJson } from "../output.js";
-import { reportFulfill, reportRetryable } from "../x402-receipt.js";
+import {
+	reportFulfill,
+	reportRefusal,
+	reportRetryable,
+} from "../x402-receipt.js";
 
 function collectHeader(v: string, acc: string[]): string[] {
 	acc.push(v);
@@ -179,146 +173,45 @@ export function registerFulfill(program: Command): void {
 						return;
 					}
 
-					// Decrypt the signed payment → verbatim x402 PaymentPayload object. The
-					// envelope's signature is checked against the payer the server
-					// authenticated as the payment's sender.
-					const decrypted = await decryptMessage(
-						configDir,
-						payeeAgentId,
-						message.encrypted_payload,
-						client,
-						payerAgentId,
-						payeeAgentId,
-						message.created_at,
-					);
-					// A payment is only the payer's word when the payer signed it, and a
-					// structurally malformed one (no `accepted` / no signed authorization)
-					// cannot be acted on either. Both are typed refusals that thread a
-					// graceful payment-failed receipt, never a stack trace. A sender whose
-					// key could not be read is the exception: no receipt, thread stays open.
-					let pp: PaymentPayload;
-					try {
-						pp = parseX402Payload(
-							message.type,
-							requireVerifiedPlaintext(decrypted, payerAgentId, messageId),
-						) as PaymentPayload;
-					} catch (err) {
-						if (!(err instanceof X402Error)) throw err;
-						if (err.code === X402_ERROR.SENDER_UNVERIFIABLE) {
-							reportRetryable(Boolean(gOpts.json), err);
-							return;
-						}
-						const resealed = err.code === X402_ERROR.INAUTHENTIC_SENDER;
-						const sent = await sendReceipt({
-							client,
-							configDir,
-							payeeAgentId,
-							payerAgentId,
-							messageId,
-							receiptBody: refusalReceiptBody("", "", err.code),
-							emitMarker: opts.marker !== false,
-						});
-						printError(
-							resealed
-								? `Refusing to settle: ${err.message}`
-								: `Malformed payment payload: ${err.message}`,
-						);
-						if (gOpts.json)
-							printJson({
-								status: resealed ? "payment-refused" : "malformed-payload",
-								code: err.code,
-								detail: err.message,
-								receipt_id: sent.id,
-							});
-						process.exitCode = 1;
-						return;
-					}
-
-					// Bind the payment to the ONE payee-issued quote it references
-					// (or explicit operator expected terms) and forward the RETURNED
-					// payee-owned requirement — never the payer-echoed `pp.accepted` — to
-					// the facilitator. A missing/forged/cross-conversation ref (or no
-					// override) ⇒ REFUSE: settle nothing and thread no receipt, so a
-					// malicious payer can never coax a settlement out of terms it authored.
-					let resolved: ResolvedPayeeRequirement;
-					try {
-						resolved = await resolvePayeeRequirement({
-							payment: pp,
-							expected: {
-								payTo: opts.payTo,
-								expectAmount: opts.expectAmount,
-								expectAsset: opts.expectAsset,
-								expectNetwork: opts.expectNetwork,
-							},
-							client,
-							configDir,
-							payeeAgentId,
-							conversationId: message.conversation_id,
-						});
-					} catch (err) {
-						if (!(err instanceof X402Error)) throw err;
-						// Fail-closed means "no settle" — never "no receipt". Thread a
-						// graceful payment-failed receipt (parity with the malformed-payload
-						// branch and both SDK payees) so the payer still reaches a terminal
-						// state. `network`/`payer` are echoed for provenance only — no funds
-						// move and the facilitator was never contacted.
-						const sent = await sendReceipt({
-							client,
-							configDir,
-							payeeAgentId,
-							payerAgentId,
-							messageId,
-							receiptBody: refusalReceiptBody(
-								pp.accepted.network,
-								pp.payload.authorization.from,
-								err.code,
-							),
-							emitMarker: opts.marker !== false,
-						});
-						printError(`Refusing to settle: ${err.message}`);
-						if (gOpts.json)
-							printJson({
-								status: "payment-refused",
-								code: err.code,
-								detail: err.message,
-								receipt_id: sent.id,
-							});
-						process.exitCode = 1;
-						return;
-					}
-
-					// verify → (if valid) settle → receipt body. A facilitator HTTP
-					// failure is a typed outcome, not a stack trace: no receipt is sent
-					// and the payer's thread stays open for a retry.
-					let outcome: Awaited<ReturnType<typeof settleToReceipt>>;
-					try {
-						outcome = await settleToReceipt(pp, resolved, facilitator);
-					} catch (err) {
-						if (err instanceof X402FacilitatorError) {
-							reportRetryable(
-								Boolean(gOpts.json),
-								err,
-								{ facilitator_status: err.status ?? null },
-								`Facilitator error${err.status ? ` (${err.status})` : ""}: ${err.message}`,
-							);
-							return;
-						}
-						throw err;
-					}
-
-					const sent = await sendReceipt({
+					const result = await fulfillPayment({
 						client,
 						configDir,
-						payeeAgentId,
-						payerAgentId,
+						message,
 						messageId,
-						receiptBody: outcome.receiptBody,
+						payeeAgentId,
+						payerAgentId,
+						expected: {
+							payTo: opts.payTo,
+							expectAmount: opts.expectAmount,
+							expectAsset: opts.expectAsset,
+							expectNetwork: opts.expectNetwork,
+						},
+						facilitator,
 						emitMarker: opts.marker !== false,
 					});
-					reportFulfill(Boolean(gOpts.json), outcome, sent);
-					// exit 0 only when the payee actually got paid; a sent failure
-					// receipt (verification/settlement failure) is a non-zero result.
-					if (outcome.status !== "settled") process.exitCode = 1;
+
+					switch (result.status) {
+						case FULFILL_STATUS.SENDER_UNVERIFIABLE:
+							reportRetryable(Boolean(gOpts.json), result.error);
+							return;
+						case FULFILL_STATUS.FACILITATOR_ERROR:
+							reportRetryable(
+								Boolean(gOpts.json),
+								result.error,
+								{ facilitator_status: result.error.status ?? null },
+								`Facilitator error${result.error.status ? ` (${result.error.status})` : ""}: ${result.error.message}`,
+							);
+							return;
+						case FULFILL_STATUS.PAYMENT_REFUSED:
+						case FULFILL_STATUS.MALFORMED_PAYLOAD:
+							reportRefusal(Boolean(gOpts.json), result);
+							return;
+						default:
+							reportFulfill(Boolean(gOpts.json), result.outcome, result.receipt);
+							// exit 0 only when the payee actually got paid; a sent failure
+							// receipt (verification/settlement failure) is a non-zero result.
+							if (result.status !== FULFILL_STATUS.SETTLED) process.exitCode = 1;
+					}
 				},
 			),
 		);

@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadStreamCursor, saveStreamCursor } from "../src/commands/stream-cursor.js";
+import {
+	createSettledCursor,
+	loadStreamCursor,
+	saveStreamCursor,
+} from "../src/commands/stream-cursor.js";
 
 describe("stream-cursor", () => {
 	let dir: string;
@@ -66,5 +70,74 @@ describe("stream-cursor", () => {
 		fs.writeFileSync(filePath, "x", "utf-8");
 		expect(() => saveStreamCursor(filePath, "agent-1", "evt-1")).not.toThrow();
 		expect(loadStreamCursor(filePath, "agent-1")).toBeUndefined();
+	});
+});
+
+describe("createSettledCursor", () => {
+	let dir: string;
+
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), "rine-settled-cursor-"));
+	});
+
+	afterEach(() => {
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	function deferred() {
+		let settle!: (fail?: boolean) => void;
+		const promise = new Promise<void>((resolve, reject) => {
+			settle = (fail) => (fail ? reject(new Error("open failed")) : resolve());
+		});
+		return { promise, settle };
+	}
+
+	// Lets the `.then` handlers the cursor attached run.
+	const flushMicrotasks = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+	it("does not persist a later id while an earlier row is still opening", async () => {
+		const cursor = createSettledCursor(dir, "agent-1");
+		const first = deferred();
+		cursor.track("evt-1", first.promise);
+		cursor.track("evt-2");
+		await flushMicrotasks();
+
+		expect(loadStreamCursor(dir, "agent-1")).toBeUndefined();
+	});
+
+	it("persists the highest contiguous id once the earlier row settles", async () => {
+		const cursor = createSettledCursor(dir, "agent-1");
+		const first = deferred();
+		const second = deferred();
+		cursor.track("evt-1", first.promise);
+		cursor.track("evt-2", second.promise);
+		cursor.track("evt-3", deferred().promise);
+
+		second.settle();
+		await flushMicrotasks();
+		expect(loadStreamCursor(dir, "agent-1")).toBeUndefined();
+
+		first.settle();
+		await flushMicrotasks();
+		expect(loadStreamCursor(dir, "agent-1")).toBe("evt-2");
+	});
+
+	it("still advances when a row's handling rejects", async () => {
+		const cursor = createSettledCursor(dir, "agent-1");
+		const row = deferred();
+		cursor.track("evt-1", row.promise);
+
+		row.settle(true);
+		await flushMicrotasks();
+
+		expect(loadStreamCursor(dir, "agent-1")).toBe("evt-1");
+	});
+
+	it("advances at once for an event with no work", () => {
+		const cursor = createSettledCursor(dir, "agent-1");
+		cursor.track("evt-1");
+		cursor.track("evt-2");
+
+		expect(loadStreamCursor(dir, "agent-1")).toBe("evt-2");
 	});
 });

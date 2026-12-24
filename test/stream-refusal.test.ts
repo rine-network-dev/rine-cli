@@ -35,6 +35,7 @@ vi.mock("../src/action.js", () => ({
 vi.mock("../src/commands/stream-cursor.js", () => ({
 	loadStreamCursor: vi.fn(() => undefined),
 	saveStreamCursor: vi.fn(),
+	createSettledCursor: vi.fn(() => ({ track: vi.fn() })),
 }));
 
 import { Command } from "commander";
