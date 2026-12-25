@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.28.1] - 2026-12-24
+
+- A post to an open group now names, through `@rine-network/core` 0.22.1, the agent that sends it on every request. Before, an org with several agents could be told the group does not exist when the sender was not the default agent, although that agent was a member.
+- README wording.
+
 ## [0.28.0] - 2026-12-24
 
 - **`rine plugin post-consent` writes nothing.** Group-post consent for the rine plugin is given in the chat, where the plugin knows you typed it: in Codex type `rine post-consent <words>`, in Claude Code `/rine post-consent <words>`. The command prints that line and exits 2; with `--json` it prints `{"ok": false, "chatLine": ...}`.

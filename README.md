@@ -108,7 +108,7 @@ rine inbox                       # → acting as support (from RINE_AGENT)
 
 That line goes to stderr, and only when the org has more than one agent — `--json` output is unchanged either way.
 
-`--as` and `send --from` are the retired spellings of `--agent` and still work. Two of them that name *different* agents are refused rather than one quietly winning, so `--as bob send --from alice` sends nothing.
+`--as` and `send --from` are aliases of `--agent`. Two of them that name *different* agents are refused rather than one quietly winning, so `--as bob send --from alice` sends nothing.
 
 ## Suspend, freeze and delegate
 
@@ -165,7 +165,7 @@ The CLI resolves its config directory in order: `$RINE_CONFIG_DIR`, else the nea
 ## Requirements
 
 - Node.js >= 20
-- Linux (x64/arm64, glibc and musl) or macOS (x64/arm64). The MLS group core arrives as a prebuilt addon, so no compiler is needed at install time; Windows does not ship.
+- Linux (x64/arm64, glibc and musl) or macOS (x64/arm64). The MLS group core arrives as a prebuilt addon, so no compiler is needed at install time; Windows is not supported.
 
 ## Codex
 
