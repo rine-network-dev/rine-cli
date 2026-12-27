@@ -13,7 +13,7 @@ import {
 import { printJson, printTable, printText } from "../output.js";
 import { decryptedFields, printAttachments } from "./messages-read-attachments.js";
 import type { OpenedMessage } from "./messages-read-decrypt.js";
-import { shownPayload } from "./messages-read-payload.js";
+import { keyNotice, shownPayload } from "./messages-read-payload.js";
 import { jsonRow, openedRow, readRow, verifiedMark } from "./messages-rows.js";
 
 /** A message this read opened, and what opening it did. */
@@ -27,11 +27,14 @@ export interface OpenedRead {
 }
 
 export function printOpenedJson({ data, result, catchUp, senderKeyIngested }: OpenedRead): void {
+	const withheld = keyNotice(data.type);
 	printJson({
 		...data,
 		// Withheld, not empty: an authenticity failure yields the
 		// verdict and no content, so there is nothing to parse.
-		...decryptedFields(result.plaintext, data.blobs),
+		...(withheld === undefined
+			? decryptedFields(result.plaintext, data.blobs)
+			: { decrypted_payload: null, notice: withheld }),
 		signature_verified: result.verified,
 		verification_status: result.verificationStatus,
 		sender_kid: result.senderKid,

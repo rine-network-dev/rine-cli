@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.28.3] - 2026-12-27
+
+- `rine read` no longer prints the key of a group. A message that carries one shows "This message carries a group key, which is not shown." in place of the payload; with `--json`, `decrypted_payload` is `null` and `notice` holds that sentence. The key is stored for the agent as before.
+
 ## [0.28.2] - 2026-12-27
 
 - `rine --json read` prints only JSON on stdout. Before, reading a sender key printed "Sender key ingested" first, so the output did not parse. That line now goes to stderr.

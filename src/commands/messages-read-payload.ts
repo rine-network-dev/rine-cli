@@ -1,6 +1,6 @@
 /**
  * The payload of one message as `rine read` shows it: in its table cell when it fits there, and in
- * full below the table when it does not. Nothing is cut without saying so.
+ * full below the table when it does not. Nothing is left out without saying so.
  */
 
 import {
@@ -25,16 +25,21 @@ export interface ShownPayload {
 	readonly below: readonly string[];
 }
 
+/**
+ * What stands in for the payload of a message that carries a group's key, and undefined for any other
+ * message. `read` stores the key itself; printed, it would open the group's messages to whoever reads
+ * the terminal, the log or the transcript.
+ */
+export function keyNotice(type: string): string | undefined {
+	return isHiddenFromModel(type) ? "This message carries a group key, which is not shown." : undefined;
+}
+
 /** How to show the payload of a message of `type`. */
 export function shownPayload(type: string, plaintext: string): ShownPayload {
+	const withheld = keyNotice(type);
+	if (withheld !== undefined) return { cell: withheld, below: [] };
 	const { text, note } = visibleText(messageText(plaintext));
 	const chars = Array.from(text).length;
-	if (isHiddenFromModel(type) && chars > CELL_CHARS) {
-		return {
-			cell: `${Array.from(text).slice(0, CELL_CHARS).join("")}… (cut, ${chars} characters)`,
-			below: ["The payload carries a sender key and is cut here. --json has all of it."],
-		};
-	}
 	const fits = chars <= CELL_CHARS && !LINE_BREAK_OR_TAB.test(text);
 	return {
 		cell: fits ? text : `(shown below, ${chars} characters)`,

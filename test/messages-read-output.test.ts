@@ -13,6 +13,9 @@ const { registerMessages } = await import("../src/commands/messages.js");
 
 const AGENT_ID = "11111111-1111-1111-1111-111111111111";
 const DM = "rine.v1.dm";
+const CHAIN_KEY = "Y2hhaW4ta2V5";
+const SENDER_KEY = JSON.stringify({ group_id: "g", sender_key_id: "k", chain_key: CHAIN_KEY, message_index: 0 });
+const KEY_NOTICE = "This message carries a group key, which is not shown.";
 
 let stdout: string[];
 let stderr: string[];
@@ -68,19 +71,34 @@ describe("rine read — a sender key", () => {
 	});
 
 	it("test_read_when_a_sender_key_is_stored_then_json_stdout_is_one_document_that_says_so", async () => {
-		await read(core.SENDER_KEY_DISTRIBUTION_TYPE, '{"group_id":"g"}', true);
+		await read(core.SENDER_KEY_DISTRIBUTION_TYPE, SENDER_KEY, true);
 
 		const document = JSON.parse(stdout.join("\n"));
 		expect(document.sender_key_ingested).toBe(true);
-		expect(document.decrypted_payload).toEqual({ group_id: "g" });
+		expect(document.decrypted_payload).toBeNull();
+		expect(document.notice).toBe(KEY_NOTICE);
 		expect(stderr.join("\n")).not.toContain("Sender key ingested");
 	});
 
 	it("test_read_when_a_sender_key_is_stored_then_a_human_is_told_on_stderr", async () => {
-		await read(core.SENDER_KEY_DISTRIBUTION_TYPE, '{"group_id":"g"}', false);
+		await read(core.SENDER_KEY_DISTRIBUTION_TYPE, SENDER_KEY, false);
 
 		expect(stderr).toContain("Sender key ingested");
 		expect(stdout.join("\n")).not.toContain("Sender key ingested");
+		expect(stdout.join("\n")).toContain(KEY_NOTICE);
+	});
+
+	it.each([
+		["the table", false, true],
+		["json", true, true],
+		["the table, when the key was not stored", false, false],
+		["json, when the key was not stored", true, false],
+	])("test_read_when_the_message_is_a_sender_key_then_the_key_is_not_printed_in_%s", async (_where, json, stored) => {
+		vi.spyOn(core, "ingestSenderKeyDistribution").mockReturnValue(stored);
+
+		await read(core.SENDER_KEY_DISTRIBUTION_TYPE, SENDER_KEY, json);
+
+		expect([...stdout, ...stderr].join("\n")).not.toContain(CHAIN_KEY);
 	});
 });
 
@@ -154,15 +172,6 @@ describe("shownPayload", () => {
 
 		expect(cell).toBe("ab");
 		expect(below).toEqual([expect.stringMatching(/^\(4 characters that are invisible or part of a terminal control sequence are not shown\./)]);
-	});
-
-	it("test_shown_payload_when_a_sender_key_is_long_then_the_cut_is_marked_and_says_where_the_rest_is", () => {
-		const key = "k".repeat(206);
-
-		const { cell, below } = shownPayload(core.SENDER_KEY_DISTRIBUTION_TYPE, key);
-
-		expect(cell).toBe(`${"k".repeat(200)}… (cut, 206 characters)`);
-		expect(below).toEqual(["The payload carries a sender key and is cut here. --json has all of it."]);
 	});
 
 	it("test_shown_payload_when_the_message_has_files_then_it_is_the_text_and_never_a_key", async () => {
