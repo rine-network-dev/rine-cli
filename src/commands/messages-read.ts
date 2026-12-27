@@ -1,41 +1,27 @@
 /**
- * `rine message read` — fetch one message and open it: the decrypt-and-render
- * pipeline, which has nothing to do with sending. Registered by `messages.ts`
- * alongside its siblings.
+ * `rine message read` — fetch one message and open it. `messages-read-render.ts`
+ * prints it. Registered by `messages.ts` alongside its siblings.
  */
 
 import {
-	A2A_CLEARTEXT_NOTICE,
-	a2aCleartextPlaintext,
 	type MessageRead,
-	THREAD_UNAVAILABLE,
 	agentKeysExist,
-	catchUpFields,
 	catchUpNote,
 	ingestSenderKeyDistribution,
-	isA2aCleartext,
 	isDecryptableVersion,
 	withPeekHeader,
 } from "@rine-network/core";
 import type { Command } from "commander";
 import { withClient } from "../action.js";
 import { actorOption } from "../actor.js";
-import { printError, printJson, printTable, printText } from "../output.js";
+import { printError } from "../output.js";
 import { markIfSettled, openMessage } from "./messages-read-decrypt.js";
 import {
-	decryptedFields,
-	payloadCell,
-	printAttachments,
-} from "./messages-read-attachments.js";
-import {
-	jsonRow,
-	msgFrom,
-	msgGroup,
-	msgTo,
-	openedRow,
-	readRow,
-	verifiedMark,
-} from "./messages-rows.js";
+	type OpenedRead,
+	printOpenedJson,
+	printOpenedTable,
+	printUnopened,
+} from "./messages-read-render.js";
 
 /**
  * What `read` itself takes, beside the actor flag every verb here declares.
@@ -126,119 +112,39 @@ export function addReadCommand(parent: Command, program: Command): void {
 							})
 						: null;
 					await markIfSettled(client, agentId, data, opened, opts.peek);
-					const refusal = opened?.refusal ?? null;
-					if (opened) {
-						const decResult = opened.result;
-						// Prose to stderr for a human, ahead of whatever renders below. A
-						// `--json` caller is told the same thing as a field instead, on the
-						// envelope at the end — never both, and never neither.
-						if (refusal !== null && !gOpts.json) printError(refusal.message);
-						// What this read did to a closed group's local MLS state, said once
-						// whatever the read came to: an eviction is what a reader cannot
-						// afford to learn later, and a recovered read that still failed
-						// applied commits too. Same sentences as `rine thread`, from core.
-						const note = gOpts.json ? null : catchUpNote(opened.catchUp);
-						if (note) printError(note);
+					// Prose goes to stderr for a human, ahead of whatever renders below. A
+					// `--json` caller is told the same facts as fields of the one document
+					// on stdout, never both, and never neither.
+					const tell = (sentence: string | null | undefined) => {
+						if (sentence && !gOpts.json) printError(sentence);
+					};
+					tell(opened?.refusal?.message);
+					// What this read did to a closed group's local MLS state, said once
+					// whatever the read came to: an eviction is what a reader cannot
+					// afford to learn later, and a recovered read that still failed
+					// applied commits too. Same sentences as `rine thread`, from core.
+					tell(catchUpNote(opened?.catchUp));
 
-						if (decResult) {
-							if (
-								ingestSenderKeyDistribution(
-									configDir,
-									agentId,
-									data.type,
-									decResult,
-								)
-							) {
-								printText("Sender key ingested");
-							}
-
-							if (gOpts.json) {
-								printJson({
-									...data,
-									// Withheld, not empty: an authenticity failure yields the
-									// verdict and no content, so there is nothing to parse.
-									...decryptedFields(decResult.plaintext, data.blobs),
-									signature_verified: decResult.verified,
-									verification_status: decResult.verificationStatus,
-									sender_kid: decResult.senderKid,
-									// `catch_up` (the commits applied and where they left this
-									// agent; present whenever a sync ran, `processed: 0` included)
-									// and the sentence, the pair `rine thread --json` carries.
-									...catchUpFields(opened.catchUp),
-								});
-							} else {
-								printTable([
-									openedRow(
-										data,
-										verifiedMark(decResult.verificationStatus),
-										// A row that opened and withheld its content — an
-										// authenticity refusal, which has no remedy to name and keeps
-										// the sentinel every surface renders for it. A missing sender
-										// key never reaches this cell: it leaves no result at all and
-										// falls through to the refused table below.
-										payloadCell(decResult.plaintext) ?? THREAD_UNAVAILABLE,
-									),
-								]);
-								await printAttachments(
-									client,
-									{
-										data,
-										senderAgentId: fromAgentId as string,
-										plaintext: decResult.plaintext, verified: decResult.verified,
-									},
-									opts.showInline,
-								);
-							}
-							return;
-						}
+					if (!opened?.result) {
+						printUnopened(data, opened, gOpts.json);
+						return;
 					}
-
-					if (gOpts.json) {
-						// Why it stayed closed is a fact about this read, and a `--json`
-						// caller could not learn it at all before — the reason went to stderr
-						// as prose, or nowhere. `decrypt_error_code` is the same field, under
-						// the same name, that both SDKs carry. The envelope carries
-						// `encrypted_payload` in full, so a program loses nothing the
-						// human rendering below stopped printing.
-						printJson({
-							...jsonRow(data),
-							...catchUpFields(opened?.catchUp),
-							...(refusal !== null
-								? {
-										decrypt_error: refusal.message,
-										decrypt_error_code: refusal.code,
-									}
-								: {}),
-						});
-					} else if (refusal !== null) {
-						// A read that was attempted and refused, rendered in `thread`'s
-						// vocabulary rather than as a ciphertext dump: the sentinel every
-						// surface prints for content it could not show, and `?` for a
-						// signature nothing ever got as far as checking. The reason itself
-						// went to stderr above, so the row does not repeat it — and 40
-						// characters of base64 was never something a reader could act on.
-						printTable([
-							openedRow(data, verifiedMark("unverifiable"), THREAD_UNAVAILABLE),
-						]);
-					} else {
-						// No decrypt was attempted at all — no keys, no authenticated
-						// sender, or an encryption this build does not open. Nothing is
-						// withheld, so the row is what arrived.
-						printTable([
-							{
-								...readRow(data),
-								Encryption: data.encryption_version,
-								...(isA2aCleartext(data)
-									? {
-											Notice: A2A_CLEARTEXT_NOTICE,
-											Payload: a2aCleartextPlaintext(data).slice(0, 200),
-										}
-									: {}),
-								"Encrypted Payload": `${data.encrypted_payload.slice(0, 40)}...`,
-								Created: data.created_at,
-							},
-						]);
-					}
+					const senderKeyIngested = ingestSenderKeyDistribution(
+						configDir,
+						agentId,
+						data.type,
+						opened.result,
+					);
+					if (senderKeyIngested) tell("Sender key ingested");
+					const read: OpenedRead = {
+						data,
+						senderAgentId: fromAgentId as string,
+						result: opened.result,
+						catchUp: opened.catchUp,
+						senderKeyIngested,
+					};
+					if (gOpts.json) printOpenedJson(read);
+					else await printOpenedTable(client, read, opts.showInline);
 				},
 			),
 		);

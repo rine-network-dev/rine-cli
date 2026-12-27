@@ -18,18 +18,14 @@ import {
 	humanTime,
 	replacedMessageIds,
 	resolveReplaces,
-	safeBlock,
 	scrub,
-	stripFallback,
 	withPeekHeader,
 } from "@rine-network/core";
 import { printText } from "../output.js";
+import { indented, payloadOf, visibleText } from "./messages-read-payload.js";
 
 const UNNAMED = "(unnamed)";
-/** An inline file is at most 32 KB; this is the most of it a terminal is given. */
-const INLINE_SHOWN_CHARS = 32_768;
 const SEPARATOR = " · ";
-const PAYLOAD_CELL_CHARS = 200;
 
 export const shownName = (raw: string): string => scrub(raw, true).text || UNNAMED;
 
@@ -116,25 +112,10 @@ export async function printAttachments(
 	for (const note of await replacesNotes(client, message.senderAgentId, attachments, message.verified)) printText(note);
 	if (!showInline) return;
 	for (const { entry } of attachments) {
-		if (entry.kind === "inline") printText(`--- ${shownName(entry.name)} ---\n${safeBlock(entry.text, INLINE_SHOWN_CHARS).text}`);
-	}
-}
-
-/** What the table's payload cell holds: the text of a message with files, never its manifest. */
-export function payloadCell(plaintext: string | undefined): string | undefined {
-	if (plaintext === undefined) return undefined;
-	const payload = parsedPayload(plaintext);
-	if (!isRecord(payload) || !Object.hasOwn(payload, "attachments")) return plaintext.slice(0, PAYLOAD_CELL_CHARS);
-	const { attachments } = attachmentsFromPlaintext(plaintext);
-	const text = typeof payload.text === "string" ? stripFallback(payload.text, attachments.map(({ entry }) => entry)) : "";
-	return scrub(text, true).text.slice(0, PAYLOAD_CELL_CHARS);
-}
-
-function parsedPayload(plaintext: string): unknown {
-	try {
-		return JSON.parse(plaintext);
-	} catch {
-		return undefined;
+		if (entry.kind !== "inline") continue;
+		const { text, note } = visibleText(entry.text);
+		printText(`--- ${shownName(entry.name)} ---\n${indented(text)}`);
+		for (const line of note) printText(line);
 	}
 }
 
@@ -166,7 +147,8 @@ export function attachmentJson(found: ValidatedEntry, blobs: readonly MessageBlo
 }
 
 /**
- * The fields `rine read --json` carries for a decrypted message: the payload without keys, and
+ * The fields `rine read --json` carries for a decrypted message: the payload without the keys of its
+ * files (as a string when it is not JSON), and
  * when it has attachments the list beside it, or why its manifest is malformed.
  */
 export function decryptedFields(
@@ -176,7 +158,7 @@ export function decryptedFields(
 	if (plaintext === undefined) return { decrypted_payload: null };
 	const { attachments, malformed } = attachmentsFromPlaintext(plaintext, blobs);
 	return {
-		decrypted_payload: withoutKeys(JSON.parse(plaintext)),
+		decrypted_payload: withoutKeys(payloadOf(plaintext)),
 		...(attachments.length > 0 ? { attachments: attachments.map((found) => attachmentJson(found, blobs)) } : {}),
 		...(malformed === null ? {} : { attachments_malformed: malformed }),
 	};

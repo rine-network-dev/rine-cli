@@ -16,6 +16,7 @@ import {
 	A2A_CLEARTEXT_NOTICE,
 	a2aCleartextPayload,
 	isA2aCleartext,
+	idempotentReplaySentence,
 	isAuthenticityFailure,
 	markA2aCleartext,
 	unreadableByOrgsSentence,
@@ -54,6 +55,8 @@ export function printSent(data: MessageRead, json: boolean | undefined): void {
 		printTable([sendRow(data)]);
 		const unreadable = unreadableByOrgsSentence(data.unreadable_by_orgs);
 		if (unreadable) console.log(unreadable);
+		const replayed = idempotentReplaySentence(data.idempotent_replay);
+		if (replayed) console.log(replayed);
 	}
 }
 

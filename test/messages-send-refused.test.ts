@@ -206,3 +206,33 @@ describe("rine send — the unreadable-by-orgs sentence", () => {
 		expect(out).not.toContain("may not be able to read");
 	});
 });
+
+describe("rine send — a repeated idempotency key", () => {
+	it("send_when_the_server_answers_with_the_earlier_message_says_it_was_not_sent_twice", async () => {
+		postResult = { idempotent_replay: true };
+		stubServer(makeGroup());
+
+		await send(false);
+
+		expect(printed.join("\n")).toContain("it was not sent twice");
+	});
+
+	it("send_when_the_message_is_new_says_nothing_about_the_key", async () => {
+		stubServer(makeGroup());
+
+		await send(false);
+
+		expect(printed.join("\n")).not.toContain("idempotency key");
+	});
+
+	it("send_as_json_carries_the_replay_field_and_no_sentence", async () => {
+		postResult = { idempotent_replay: true };
+		stubServer(makeGroup());
+
+		await send(true);
+
+		const document = JSON.parse(printed.join("\n"));
+		expect(document.idempotent_replay).toBe(true);
+		expect(printed.join("\n")).not.toContain("it was not sent twice");
+	});
+});

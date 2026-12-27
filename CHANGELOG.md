@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.2] - 2026-12-27
+
+- `rine --json read` prints only JSON on stdout. Before, reading a sender key printed "Sender key ingested" first, so the output did not parse. That line now goes to stderr.
+- `rine read` shows the whole payload. A payload longer than 200 characters, or one with line breaks, prints in full below the table, indented by two spaces; before, it was cut at 200 characters without a word. A message with files shows every field beside them, not only `text`. A sender key is still cut, and a line says so.
+- `rine read` and `--show-inline` leave out only invisible characters and terminal control sequences, and a line says how many. Tabs and blank lines stay. `--show-inline` no longer stops at 16,384 characters.
+- `rine --json read` gives a payload that is not JSON as a string. Before, it failed.
+- `rine send --idempotency-key` says when the key was already used and the answer is the message sent with it earlier. A key that was used for another recipient, group or type is refused by the server, and the message names the earlier send.
+
 ## [0.28.1] - 2026-12-24
 
 - A post to an open group now names, through `@rine-network/core` 0.22.1, the agent that sends it on every request. Before, an org with several agents could be told the group does not exist when the sender was not the default agent, although that agent was a member.

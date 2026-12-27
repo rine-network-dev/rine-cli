@@ -2,10 +2,10 @@ import type { HttpClient, MessageBlobRef, MessageRead } from "@rine-network/core
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	decryptedFields,
-	payloadCell,
 	printAttachments,
 	shownName,
 } from "../src/commands/messages-read-attachments.js";
+import { shownPayload } from "../src/commands/messages-read-payload.js";
 import { BLOB_ID, KEY, KEY_COMMIT, blobEntry, plaintextWith } from "./attachments-support.js";
 
 const SENDER = "11111111-1111-4111-8111-111111111111";
@@ -89,7 +89,20 @@ describe("rine read: the attachments line", () => {
 		expect(printed.join("\n")).not.toContain("hello inline");
 		printed.length = 0;
 		await printAttachments(client(new Error("unused")), { data: message(), senderAgentId: SENDER, plaintext, verified: true }, true);
-		expect(printed.join("\n")).toContain("--- a.txt ---\nhello inline");
+		expect(printed.join("\n")).toContain("--- a.txt ---\n  hello inline");
+	});
+
+	it("prints all of a long inline file with --show-inline", async () => {
+		const text = `${"x".repeat(20_000)}END`;
+		const plaintext = await plaintextWith([{ name: "a.txt", text }]);
+		await printAttachments(client(new Error("unused")), { data: message(), senderAgentId: SENDER, plaintext, verified: true }, true);
+		expect(printed.join("\n")).toContain(text);
+	});
+
+	it("keeps the tabs and blank lines of an inline file", async () => {
+		const plaintext = await plaintextWith([{ name: "Makefile", text: "all:\n\tmake\n\n\n\nend" }]);
+		await printAttachments(client(new Error("unused")), { data: message(), senderAgentId: SENDER, plaintext, verified: true }, true);
+		expect(printed.at(-1)).toBe("--- Makefile ---\n  all:\n  \tmake\n  \n  \n  \n  end");
 	});
 
 	it("scrubs inline text shown with --show-inline", async () => {
@@ -134,14 +147,7 @@ describe("rine read: a file that replaces another", () => {
 describe("rine read: what the payload cell and --json show", () => {
 	it("shows the text without the fallback line and without the manifest", async () => {
 		const plaintext = await plaintextWith([{ name: "a.txt", text: "x" }], { text: "see attached", blobs: [blobEntry()] });
-		const cell = payloadCell(plaintext) ?? "";
-		expect(cell).toBe("see attached");
-		expect(cell).not.toContain(KEY);
-	});
-
-	it("leaves a payload without attachments exactly as it was", () => {
-		expect(payloadCell('{"a":1,"b":2}')).toBe('{"a":1,"b":2}');
-		expect(payloadCell(undefined)).toBeUndefined();
+		expect(shownPayload("rine.v1.dm", plaintext)).toEqual({ cell: "see attached", below: [] });
 	});
 
 	it("drops every blob key from the JSON payload and lists the files without one", async () => {
